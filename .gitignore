@@ -1,0 +1,12 @@
+/build/
+/re2host
+/re2*_pc
+*.elf
+__pycache__/
+
+# Never commit game files, memory snapshots or third-party mod files.
+*.bin
+*.zip
+/mod/
+/datos/
+core_report.txt
