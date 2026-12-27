@@ -80,13 +80,20 @@ There is no ImGui on PS5. `ingame/draw.lua` turns each rectangle, circle and pie
 - The Create button is reserved by the system, so the touchpad click is reported as *Back*.
 - The PS5 version adds a step PC does not have. Before firing, the game asks whether the adaptive trigger reached its firing point, and it always asks about player 1's controller. `ingame/compat.lua` answers that question for player 2 and keeps their weapon from changing player 1's trigger resistance.
 
-`compat.lua` also sets the defaults for the first run. Its fixes are applied to the script in memory; the mod's files are never changed.
+## 8. Compatibility fixes
 
-## 8. Saving
+`compat.lua` also handles two cases outside the controllers:
+
+- **Inlined methods.** The PS5 compiler inlined some small methods into their callers, so a hook on them installs correctly but never runs. `ShellGeneratorBase.generate` is one: firing a gun goes straight to `generateShellProcess`, which is hooked instead for grenades, rockets and flames. When a feature does nothing on PS5, check first that the hooked method has any callers.
+- **Reach.** The mod picks up the nearest item by distance alone. Before accepting one, the runtime checks for a closed door between player 2 and the item, then casts rays to look for a wall.
+
+The file also sets the defaults for the first run. Its fixes are applied to the script in memory; the mod's files are never changed.
+
+## 9. Saving
 
 Scripts read and write files in memory. When a `.json` file changes, the core offers it to the payload, one per frame. The payload writes a temporary file, keeps the previous version as `.bak` and renames the new one into place. A damaged file is replaced by its backup on the next start.
 
-## 9. When something goes wrong
+## 10. When something goes wrong
 
 The core installs handlers for fatal signals. On a crash they record the registers, part of the stack and which method, hook and stage were active, then wait briefly so the payload can copy it to the log. Addresses are printed relative to the executable or the core, so they can be looked up.
 

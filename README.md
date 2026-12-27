@@ -69,7 +69,9 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Spawning player 2, split screen, cameras | Works on console |
 | Moving, aiming, shooting, reloading, doors | Works on console |
 | Co-op menu and on-screen messages | Works on console |
-| Item pick-ups by player 2 | Duplicate items fixed in version 14, not yet confirmed on console |
+| Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
+| Player 2's grenade launcher | Works on console since version 15 |
+| Player 2's rocket launcher and flamethrower | Same fix as the grenade launcher, not yet tested on console |
 | Player 2's inventory after saving and reloading | Implemented, not yet confirmed on console |
 | Characters other than HUNK, top/bottom split | Untested |
 | AI Companion, Biohazard Babysitting | Untested |
