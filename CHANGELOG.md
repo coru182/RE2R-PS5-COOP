@@ -2,6 +2,30 @@
 
 Numbers match the version `re2lua.elf` shows when it starts.
 
+## 21
+
+- Player 1 no longer sees the icons of doors and items that only player 2 is next to. Not yet confirmed on console.
+
+## 20
+
+- Player 2's icons look and behave like player 1's: they appear only up close, sit on the door handle and use the game's own animations to appear, switch from marker to button and fade out. Confirmed on console.
+
+## 19
+
+- Player 2's icons are placed correctly and stay round in split screen. Icons behind walls and on open doors are hidden.
+- A door pushed by player 2 opens all the way instead of stopping half open.
+
+## 18
+
+- Player 2 can push doors open, and burst through them when running. Confirmed on console.
+- Player 2 gets icons on doors and items.
+- `via.mat4` values can be multiplied and indexed from Lua, as in REFramework.
+- Script fixes are applied in a single buffer, which lowers the memory needed at start-up from 57 to 32 MB.
+
+## 17
+
+- Player 2's camera no longer goes through walls. Confirmed on console.
+
 ## 16
 
 - Player 2 can no longer pick up items through closed doors or walls. Confirmed on console with a locked door.

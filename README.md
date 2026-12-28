@@ -45,6 +45,7 @@ This repository is the missing piece: a **from-scratch runtime for PS5** that lo
 - **Real split screen**, with an independent camera per player, at 60 fps in the sessions measured so far
 - **Second controller** as a full player: move, aim, shoot, reload, switch weapons, use the inventory
 - **Adaptive triggers handled per player**, so player 2 fires with their own trigger
+- **Door and item icons for each player**, on their own half of the screen
 - **In-game co-op menu** drawn with the game's own GUI, with PlayStation button names
 - **Settings and player 2's inventory** written to the console, with a backup of every file
 - **Memory only:** no game file is modified; closing the game removes everything
@@ -70,9 +71,9 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Moving, aiming, shooting, reloading | Works on console |
 | Playing as HUNK or Claire | Works on console |
 | Player 2 as any other character | Untested |
-| Player 2 pushing or bursting doors open | Known issue in version 16: does not work |
-| Door and item icons for player 2 | Known issue in version 16: not shown |
-| Player 2's camera near walls | Known issue in version 16: can end up behind the wall |
+| Player 2 pushing or bursting doors open | Works on console since version 18 |
+| Door and item icons for player 2 | Work on console since version 20, with the game's own look and animations |
+| Player 2's camera near walls | Works on console since version 17 |
 | Co-op menu and on-screen messages | Works on console |
 | Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
 | Player 2's grenade launcher | Works on console since version 15 |

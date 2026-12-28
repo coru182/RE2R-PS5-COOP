@@ -541,6 +541,35 @@ static void reg_vec(lua_State *L, int n) {
     lua_setglobal(L, vname(n));
 }
 
+/* via.mat4: four columns of four numbers in memory, same as in REFramework. */
+static const float *mtest(lua_State *L, int i) {
+    Val *v = luaL_testudata(L, i, T_VAL);
+    return v && v->size >= 64 && !strcmp(CORE(L)->t->full[v->type], "via.mat4") ? (const float *)(const void *)v->data : NULL;
+}
+static void mcol(const float *m, const float *v, float *r) {
+    for (int i = 0; i < 4; i++) r[i] = m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i] * v[3];
+}
+static int va_mul(lua_State *L) {
+    const float *a = mtest(L, 1), *b = mtest(L, 2);
+    if (a && b) {
+        Val *r = push_val(L, ((Val *)lua_touserdata(L, 1))->type);
+        for (int i = 0; i < 4; i++) { float t[4]; mcol(a, b + 4 * i, t); memcpy(r->data + 16 * i, t, 16); }
+        return 1;
+    }
+    Vec *v = vtest(L, 2);
+    if (!a || !v || v->n != 4) return luaL_error(L, "incompatible matrix multiplication");
+    float t[4]; mcol(a, v->v, t); memcpy(vpush(L, 4)->v, t, 16); return 1;
+}
+static int va_index(lua_State *L) {                     /* m[0..3]: a copy of the column */
+    const float *m;
+    if (lua_isinteger(L, 2) && (m = mtest(L, 1))) {
+        lua_Integer c = lua_tointeger(L, 2);
+        if (c < 0 || c > 3) return 0;
+        memcpy(vpush(L, 4)->v, m + 4 * c, 16); return 1;
+    }
+    luaL_getmetatable(L, T_VAL); lua_pushvalue(L, 2); lua_rawget(L, -2); return 1;
+}
+
 /* ------------------------------------------------------- prelude support */
 static int p_log(lua_State *L) { corelog(CORE(L), luaL_checkstring(L, 1), luaL_tolstring(L, 2, NULL)); return 0; }
 static int p_storage(lua_State *L) { lua_getfield(L, LUA_REGISTRYINDEX, "recore.storage"); return 1; }
@@ -620,6 +649,8 @@ ReCore *recore_new(const Tdb *t, const ReBackend *b, const char *dir) {
     reg_class(L, T_RES, res);
     luaL_getmetatable(L, T_OBJ); lua_pushcfunction(L, ob_index); lua_setfield(L, -2, "__index"); lua_pop(L, 1);
     reg_class(L, T_VAL, va);
+    luaL_getmetatable(L, T_VAL); lua_pushcfunction(L, va_index); lua_setfield(L, -2, "__index");
+    lua_pushcfunction(L, va_mul); lua_setfield(L, -2, "__mul"); lua_pop(L, 1);
     for (int n = 2; n <= 5; n++) reg_vec(L, n);
     lua_createtable(L, 0, 1); lua_pushcfunction(L, va_new); lua_setfield(L, -2, "new"); lua_setglobal(L, "ValueType");
     luaL_newlib(L, sdk);

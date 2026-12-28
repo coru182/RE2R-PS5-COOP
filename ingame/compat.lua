@@ -103,6 +103,404 @@ end)()]] },
     { 'if ok and d and d < bd then best, bd = si, d end', 'if ok and d and d < bd and st.ps5_reach(si, hp) then best, bd = si, d end' },
     -- same rule for the on-screen marker of the item the button will use
     { 'if o then o.item = true; o.dy = math.abs(p.y - hp.y) end', 'if o then o.item = o.d > 1.7 or st.ps5_reach(si, hp); o.dy = math.abs(p.y - hp.y) end' },
+    -- Player 2's camera went through walls: a single ray was cast from a point already moved 40 to 49 cm
+    -- towards the shoulder, which next to a wall is on the other side of it. Start from the body instead:
+    -- first how far the shoulder can move, then how far back, with a fan of rays and the wall filter player 1's
+    -- camera uses.
+    { 'p2c.P2CAM = P2CAM', [[
+p2c.P2CAM = P2CAM
+;(function()
+    local W = { k = 1, n = 0, told = -1000 }   -- k: share of the shoulder offset that is free
+    local SIG = "castRay(via.vec3, via.vec3, via.physics.FilterInfo)"
+    local GAP, R, UP = 0.2, 0.18, 0.13         -- distance to the wall, half width and half height of the camera (m)
+    local function setup()
+        if W.filter or st.frame < (W.try or 0) then return end
+        W.try = st.frame + 60
+        W.filter = safe(function() return sdk.find_type_definition("app.Collision.CollisionSystem.Filter"):get_field("TerrainCameraHit"):get_data(nil):add_ref() end)
+        W.skip = safe(function() return sdk.find_type_definition("app.Collision.CollisionSystem.Attribute"):get_field("TaIgnoreCamera"):get_data(nil) end)
+        if type(W.skip) ~= "number" then W.skip = 0 end
+        if W.filter then log.info(string.format("[ps5] camera 2: wall filter, layer %s, mask %s, ignored attribute %s", tostring(safe(function() return W.filter:call("get_Layer") end)), tostring(safe(function() return W.filter:call("get_MaskBits") end)), tostring(W.skip)))
+        elseif not W.nofilter then W.nofilter = true log.info("[ps5] camera 2: no wall filter, using the default ray") end
+    end
+    -- distance to the first wall between two points, or nil
+    local function ray(ax, ay, az, bx, by, bz)
+        local a, b, h = Vector3f.new(ax, ay, az), Vector3f.new(bx, by, bz), nil
+        if W.filter and W.checker then
+            local r = W.checker:call(SIG, a, b, W.filter)
+            if r == nil or (r:get_field("MaterialAttribute") or 0) & W.skip ~= 0 then return nil end
+            h = r:get_field("Position")
+        else
+            h = cast_ray(a, b)
+        end
+        return h and math.sqrt((h.x - ax) ^ 2 + (h.y - ay) ^ 2 + (h.z - az) ^ 2)
+    end
+    -- how far one can go from a along d (unit vector), up to len; u and v are the sides
+    local function free(a, d, len, u, v)
+        local best, l = len, len + GAP
+        for i = 0, 4 do
+            local p, q = 0, 0
+            if i == 1 then p = R elseif i == 2 then p = -R elseif i == 3 then q = UP elseif i == 4 then q = -UP end
+            local t = ray(a.x, a.y, a.z, a.x + d[1] * l + u[1] * p + v[1] * q, a.y + d[2] * l + u[2] * p + v[2] * q, a.z + d[3] * l + u[3] * p + v[3] * q)
+            if t then best = math.min(best, t * l / math.sqrt(l * l + p * p + q * q) - GAP) end
+        end
+        return math.max(0, best)
+    end
+    -- returns the corrected shoulder point and the maximum distance back (nil: nothing to correct)
+    function st.ps5_cam(pivot, dist, fx, fy, fz)
+        if W.off then return pivot, nil end
+        local ok, p, lim = pcall(function()
+            local ax, az = p2c.piv[1], p2c.piv[3]
+            local ox, oz = pivot.x - ax, pivot.z - az
+            local side = math.sqrt(ox * ox + oz * oz)
+            local first = W.f ~= st.frame
+            if first then
+                W.f = st.frame
+                setup()
+                local c = comp(st.hunk, "app.ropeway.survivor.player.PlayerCondition")
+                W.checker = c and safe(function() return c:call("get_WallHitChecker") end)
+                local k = 1
+                if side > 0.02 then
+                    k = free({ x = ax, y = pivot.y, z = az }, { ox / side, 0, oz / side }, side, { -oz / side, 0, ox / side }, { 0, 1, 0 }) / side
+                end
+                W.k = k < W.k and k or W.k + (k - W.k) * 0.08   -- moves in at once, comes back slowly
+            end
+            local q = Vector3f.new(ax + ox * W.k, pivot.y, az + oz * W.k)
+            if first then
+                local h = math.max(0.01, math.sqrt(fx * fx + fz * fz))
+                local u = { -fz / h, 0, fx / h }
+                local v = { -fy * fx / h, h, -fy * fz / h }
+                local t = free(q, { -fx, -fy, -fz }, dist, u, v)
+                W.before, W.now = W.now, t < dist and math.max(0.05, t) or nil
+                if (W.now or W.k < 0.95) and W.n < 12 and st.frame - W.told > 240 then
+                    W.n, W.told = W.n + 1, st.frame
+                    log.info(string.format("[ps5] camera 2: shoulder %.2f of %.2f, back %.2f of %.2f, player 2 at %.2f %.2f %.2f", side * W.k, side, W.now or dist, dist, ax, p2c.piv[2], az))
+                end
+            end
+            return q, W.now
+        end)
+        if ok then return p, lim end
+        W.off = true
+        log.info("[ps5] camera 2: wall check off: " .. tostring(p))
+        return pivot, nil
+    end
+    -- the camera moves in over a few frames so a door frame does not make it jump; if the wall is still
+    -- there on the second frame, do not let it through
+    function st.ps5_cam_hold(cd)
+        if not W.off and W.now and W.before and cd > W.now then return W.now end
+        return cd
+    end
+end)()]] },
+    { 'local want_pos = Vector3f.new(pivot.x - fx * dist, pivot.y - fy * dist, pivot.z - fz * dist)', [[
+local ps5_lim
+    pivot, ps5_lim = st.ps5_cam(pivot, dist, fx, fy, fz)
+    local want_pos = Vector3f.new(pivot.x - fx * dist, pivot.y - fy * dist, pivot.z - fz * dist)]] },
+    { 'local cd = p2c.cam_d or target', [[
+if ps5_lim and ps5_lim < target then target = ps5_lim end
+    local cd = p2c.cam_d or target]] },
+    { 'if cd > dist then cd = dist end', 'if cd > dist then cd = dist end\n    cd = st.ps5_cam_hold(cd)' },
+    -- Doors and player 2. On PS5 the opening speed is added every frame, so a speed of 1.0 opens the whole
+    -- door from one frame to the next. When running, use the game's own burst (requestForceOpen, what player 1
+    -- does); when walking, the starting speed the game gives player 1.
+    { 'st.door_peek = DP   -- (dev bridge)', [[
+st.door_peek = DP   -- (dev bridge)
+st.ps5_door_n = 0
+function st.ps5_door_log(d, how, extra)
+    if st.ps5_door_n >= 25 then return end
+    st.ps5_door_n = st.ps5_door_n + 1
+    log.info(string.format("[ps5] door: %s, %s%s", how, tostring(safe(function() return d:call("get_GameObject"):call("get_Name") end)), extra or ""))
+end
+function st.ps5_door_push(d, hp, jog)
+    local side = d:call("calcSide", hp)
+    local how = "walking"
+    if jog and (side == 0 or side == 1) and safe(function() return d:call("requestForceOpen", side) end) == true then
+        how = "running, burst open"
+    else
+        d:call("setPeeked", true, side, 1, false)
+        d:call("setOpenSpeed", 0.01)
+        pcall(d.call, d, "onOpened")
+    end
+    st.ps5_door_follow(d, jog and 0.012 or 0.008)
+    st.ps5_door_log(d, how, ", side " .. tostring(side))
+end
+-- The push alone opens two thirds of the way; player 1's body does the rest while walking through. Player 2
+-- could get stuck against a half-open door, so keep a minimum speed until it is fully open.
+local KD = nil
+local function work(d) return d:get_field("_PeekedWork"):call("GetValue", 0) end
+function st.ps5_door_follow(d, min) KD = { d = d:add_ref(), min = min, from = st.frame } end
+function st.ps5_door_keep()
+    local k = KD
+    if k == nil then return end
+    local ok, go_on = pcall(function()
+        local age = st.frame - k.from
+        if age < 0 or age > 240 then return false end
+        local rno = k.d:get_field("_PeekedRno")
+        if rno ~= 2 then return age < 5 end
+        local w = work(k.d)
+        local v, sp = w:get_field("Value"), w:get_field("Speed")
+        if v >= 0.98 then return false end
+        if sp < k.min then k.d:call("setOpenSpeed", k.min) end
+        return true
+    end)
+    if not ok or not go_on then KD = nil end
+end
+-- pushed while not closed: reopen it if it was closing, finish opening it if it stopped half way
+function st.ps5_door_half(d, hp, jog, rno)
+    if KD ~= nil then return end
+    local v = work(d):get_field("Value")
+    if v >= 0.95 then return end
+    if rno == 3 then
+        local side = d:call("calcSide", hp)
+        d:call("setPeeked", true, side, 1, true)
+    elseif rno ~= 2 then return end
+    st.ps5_door_follow(d, jog and 0.012 or 0.008)
+    st.ps5_door_log(d, rno == 3 and "was closing, reopened" or "half open, opened", string.format(", open %.2f", v))
+end]] },
+    { 'function st.door_push_tick()\n', 'function st.door_push_tick()\n    st.ps5_door_keep()\n' },
+    { 'if pushing and (rno == 0 or rno == 1) then', [[
+if pushing and (rno == 2 or rno == 3) then pcall(st.ps5_door_half, d, hp, jog, rno) end
+    if pushing and (rno == 0 or rno == 1) then]] },
+    { 'pcall(d.call, d, "setPeeked", true, d:call("calcSide", hp), 1, false)', [[
+local okp, errp = pcall(st.ps5_door_push, d, hp, jog)
+        if not okp then st.ps5_door_log(d, "error", ": " .. tostring(errp)) end]] },
+    -- with the button: requestOpenByLever checks whether player 1 is running and moves player 1's arm
+    { 'if safe(function() return door:call("requestOpenByLever", side) end) ~= true then return false end\n    pcall(door.call, door, "setOpenSpeed", 1.0)', [[
+local peek = safe(function() return door:get_field("_PeekedWork") end)
+    if safe(function() return door:call(peek and "requestForceOpen" or "requestOpenByLever", side) end) ~= true then return false end
+    if peek and st.ps5_door_follow then st.ps5_door_follow(door, 0.012) end
+    if st.ps5_door_log then st.ps5_door_log(door, peek and "with the button" or "with the button, lever", ", side " .. tostring(side)) end]] },
+    { 'pcall(door.call, door, "setOpenSpeed", speed > 2.5 and 1.0 or 0.8)', 'pcall(door.call, door, "setOpenSpeed", speed > 2.5 and 0.0275 or 0.016)' },
+    -- Player 2's icons. Scaling the whole view of each icon pushed them 1.5 times away from the centre of the
+    -- screen on PS5. Do it as for player 1's: leave the view alone, set the position directly and scale only the
+    -- icon itself, by the amount that keeps the circle round.
+    { 'local FI_RANGE, FI_BUTTON = 4.5, "<icon R_DF>"', [[
+-- the marker shows from about 2.4 m, the button at arm's reach, as for player 1
+    local FI_RANGE, FI_BUTTON = 2.7, "<icon R_DF>"
+    D.ps5_near, D.ps5_hand, D.ps5_ipos, D.ps5_p1 = 2.4, 1.45, {}, {}
+    -- has this panel finished its animation? (the state name stays set at the end)
+    function D.ps5_anim_end(e, name, since)
+        local age = st.frame - since
+        if age > 45 or age < 0 then return true end
+        if age < 3 then return false end
+        if safe(function() return e:call("get_PlayState") end) ~= name then return true end
+        local f, last = safe(function() return e:call("get_PlayFrame") end), safe(function() return e:call("get_StateFinishFrame") end)
+        return type(f) == "number" and type(last) == "number" and last > 0 and f >= last - 0.01
+    end
+    -- where the game puts a door's icon (the handle, on the viewer's side)
+    function D.ps5_door_pos(d, hp)
+        local c = d:call("get_Center")
+        local side = d:call("calcSide", hp)
+        local p = (side == 0 or side == 1) and safe(function() return d:call("calcIconPos", side) end)
+        if p and (p.x - c.x) ^ 2 + (p.z - c.z) ^ 2 < 4 and math.abs(p.y - c.y) < 2.5 then return p.x, p.y, p.z end
+        return c.x, c.y + 1.1, c.z
+    end
+    -- where the game puts an item's icon: as seen on player 1's, otherwise the top of the item
+    function D.ps5_item_pos(it, si, go, p)
+        local l = D.ps5_ipos[go:get_address()]
+        if l then return p.x + l[1], p.y + l[2], p.z + l[3] end
+        if it.top == nil then
+            local t = safe(function() return si:call("get_MeshTop") end)
+            it.top = t and (t.x - p.x) ^ 2 + (t.z - p.z) ^ 2 < 1 and math.abs(t.y - p.y) < 1 and { t.x - p.x, t.y - p.y, t.z - p.z } or { 0, 0.2, 0 }
+        end
+        return p.x + it.top[1], p.y + it.top[2], p.z + it.top[3]
+    end
+    -- watches player 1's icons: learns their positions and logs their distances and animations
+    function D.ps5_p1_show()
+        for _, w in ipairs(D.ps5_p1) do
+            if w.hide then
+                w.hide = nil
+                pcall(function() w.b:get_field("PanelNewCameraMode"):call("set_Visible", true) end)
+            end
+        end
+    end
+    function D.ps5_p1_watch(hp)
+        if #D.ps5_p1 == 0 then return end
+        local pp
+        for _, w in ipairs(D.ps5_p1) do
+            pcall(function()
+                local b = w.b
+                if not valid(b) then return end
+                -- the game also shows player 1 the icons of what player 2 is next to: hide those
+                local hide = w.hide == true   -- (unchanged while it fades out)
+                if b:call("get_IsDraw") == true then
+                    pp = pp or p1_go():call("get_Transform"):call("get_Position")
+                    local q = b:call("get_GameObject"):call("get_Transform"):call("get_Position")
+                    hide = (q.x - pp.x) ^ 2 + (q.z - pp.z) ^ 2 > 9 and (q.x - hp.x) ^ 2 + (q.z - hp.z) ^ 2 < 9
+                end
+                if hide ~= (w.hide == true) then
+                    w.hide = hide
+                    local m = b:get_field("PanelNewCameraMode")
+                    if m then m:call("set_Visible", not hide) end
+                end
+                local k = b:call("get_IsDraw") == true and b:call("get_ButtonTypeValue") or 0
+                if k == w.k then return end
+                w.k = k
+                local par = b:call("get_ParentObject")
+                if par == nil then return end
+                local q = b:call("get_GameObject"):call("get_Transform"):call("get_Position")
+                local o = par:call("get_Transform"):call("get_Position")
+                if k ~= 0 and (q.x - o.x) ^ 2 + (q.y - o.y) ^ 2 + (q.z - o.z) ^ 2 < 1 then D.ps5_ipos[par:get_address()] = { q.x - o.x, q.y - o.y, q.z - o.z } end
+                if (D.ps5_p1_n or 0) >= 40 then return end
+                D.ps5_p1_n = (D.ps5_p1_n or 0) + 1
+                pp = pp or p1_go():call("get_Transform"):call("get_Position")
+                local m, i = b:get_field("PanelNewCameraMode"), b:get_field("PanelNewCameraIconMain")
+                log.info(string.format("[ps5] icon 1: type %s at %.2f m, height %.2f, %s, %s / %s", tostring(k), math.sqrt((q.x - pp.x) ^ 2 + (q.z - pp.z) ^ 2), q.y - o.y,
+                    tostring(par:call("get_Name")), tostring(m and m:call("get_PlayState")), tostring(i and i:call("get_PlayState"))))
+            end)
+        end
+    end
+    -- Player 2's icons with the game's own animations (FloatIconBehavior.lateUpdate): FADE_IN to appear, OtoB
+    -- from marker to button, BtoO back, FADE_OUT before turning off. Each target keeps its own copy.
+    function D.ps5_icons(vp, kx, ky, hp, aiming, H)
+        local by, live = {}, {}
+        for i = 1, FI.N do
+            local s = FI.pool[i]
+            if s and not valid(s.go) then FI.pool[i] = nil; s = nil end
+            if s and s.key and not s.shown then s.key = nil end   -- (turned off by a menu or a scene)
+            if s and s.key then by[s.key] = s end
+        end
+        for _, c in ipairs(aiming and {} or FI.cand) do
+            local s = by[c.key]
+            if s == nil and c.d <= D.ps5_near then
+                for i = 1, FI.N do
+                    if FI.pool[i] == nil or FI.pool[i].key == nil then s = H.build(i); break end
+                end
+            end
+            local el = s and H.elements(s)
+            if el then
+                local kind = c.key == FI.target and c.d <= D.ps5_hand and "BUTTON" or "OBJECT"
+                if s.key == nil then
+                    s.key, s.kind, s.anim, s.out, s.shown = c.key, kind, nil, nil, true
+                    by[c.key] = s
+                    H.state(el.main, "NEW_CAMERA")
+                    H.vis(el.main, true); H.vis(el.new, true); H.vis(el.old, false); H.vis(el.sight, false)
+                    H.state(el.rot, "DEFAULT")
+                    if s.txt ~= FI_BUTTON and el.icon and pcall(el.icon.call, el.icon, "set_Message", sdk.create_managed_string(FI_BUTTON)) then s.txt = FI_BUTTON end
+                    pcall(el.sub.call, el.sub, "set_PlayState", kind)
+                    pcall(el.new.call, el.new, "set_PlayState", "FADE_IN")
+                    pcall(el.new.call, el.new, "set_PlayFrame", 0.0)
+                    pcall(D.ps5_icon_set, el, kx, ky)
+                    pcall(s.gui.call, s.gui, "set_RenderOutputID", D.P2_OUT)
+                    pcall(s.go.call, s.go, "set_DrawSelf", true)
+                elseif s.out then
+                    s.out = nil
+                    pcall(el.new.call, el.new, "set_PlayState", "FADE_IN")
+                end
+                if s.kind ~= kind then
+                    s.kind, s.anim = kind, { kind == "BUTTON" and "OtoB" or "BtoO", st.frame }
+                    pcall(el.sub.call, el.sub, "set_PlayState", s.anim[1])
+                end
+                s.cand, s.miss, live[s] = c, 0, true
+            end
+        end
+        for i = 1, FI.N do
+            local s = FI.pool[i]
+            local el = s and s.key and s.el
+            if el then
+                if not live[s] then
+                    if FI.R and FI.R.at == st.frame then s.miss = (s.miss or 0) + 1 end
+                    if not s.out and (aiming or s.miss >= 2) then
+                        s.out = st.frame
+                        pcall(el.new.call, el.new, "set_PlayState", "FADE_OUT")
+                    end
+                end
+                if s.anim and s.anim[1] == "BtoO" and D.ps5_anim_end(el.sub, "BtoO", s.anim[2]) then
+                    s.anim = nil
+                    pcall(el.sub.call, el.sub, "set_PlayState", "OBJECT")
+                end
+                if s.out and D.ps5_anim_end(el.new, "FADE_OUT", s.out) then
+                    pcall(s.go.call, s.go, "set_DrawSelf", false)
+                    s.shown, s.key, s.out, s.anim = false, nil, nil, nil
+                else
+                    pcall(function()
+                        local x, y, z = s.cand.pos.x, s.cand.pos.y, s.cand.pos.z
+                        if s.cand.door then
+                            local ok, a, b, c = pcall(D.ps5_door_pos, s.cand.door, hp)   -- (follows the handle while it opens)
+                            if ok then x, y, z = a, b, c end
+                        end
+                        local a = vp * Vector4f.new(x, y, z, 1.0)
+                        local X, Y = -4000, -4000
+                        if a.w > 0.05 then X, Y = (a.x / a.w + 1) * 960, (1 - a.y / a.w) * 540 end
+                        el.main:call("set_Position", Vector3f.new(X, Y, 0))
+                        local k = el.new:call("get_Scale")
+                        if math.abs(k.x - kx) > 0.001 or math.abs(k.y - ky) > 0.001 then el.new:call("set_Scale", Vector3f.new(kx, ky, 1)) end
+                    end)
+                    if st.frame % 30 == 0 then pcall(s.gui.call, s.gui, "set_RenderOutputID", D.P2_OUT) end
+                end
+            end
+        end
+    end
+    function D.ps5_icon_k()
+        local r = (SPLIT_REGIONS[st.split_layout] or SPLIT_REGIONS[1]).p1
+        local q = (r[4] - r[2]) / (r[3] - r[1])
+        if q > 1 then return q ^ 0.75, q ^ -0.25 end
+        return q ^ -0.25, q ^ 0.75
+    end
+    function D.ps5_icon_set(el, kx, ky)
+        el.view:call("set_Scale", Vector3f.new(1, 1, 1))
+        el.view:call("set_Position", Vector3f.new(0, 0, 0))
+        el.new:call("set_Scale", Vector3f.new(kx, ky, 1))
+    end
+    -- visible from player 2's head? tol: how far short of the point the ray may stop
+    function D.ps5_sees(hp, x, y, z, tol)
+        for _, h in ipairs({ 1.55, 1.1 }) do
+            local ok, hit = pcall(cast_ray, Vector3f.new(hp.x, hp.y + h, hp.z), Vector3f.new(x, y, z))
+            if not ok or hit == nil or (hit.x - x) ^ 2 + (hit.y - y) ^ 2 + (hit.z - z) ^ 2 < tol * tol then return true end
+        end
+        return false
+    end]] },
+    { 'if on then kx, ky = D.hud_k() end\n        for _, pnl in ipairs(P1.list) do', 'if on then kx, ky = D.ps5_icon_k() end\n        for _, pnl in ipairs(P1.list) do' },
+    { 'local kx, ky = D.hud_k()\n            for _, f in ipairs(FI_P1_PANELS) do', 'local kx, ky = D.ps5_icon_k()\n            for _, f in ipairs(FI_P1_PANELS) do' },
+    { 'el.view:call("set_Scale", Vector3f.new(kx, ky, 1))\n                                el.view:call("set_Position", Vector3f.new(0, 0, 0))', 'D.ps5_icon_set(el, kx, ky)' },
+    { 'local mx, my = X / kx, Y / ky', 'local mx, my = X, Y' },
+    { 'if M.half ~= "full" then kx, ky = D.hud_k("p2") end\n        pcall(function()\n            el.view:call("set_Scale", Vector3f.new(kx, ky, 1))\n            el.view:call("set_Position", Vector3f.new(0, 0, 0))\n            el.main:call("set_Position", Vector3f.new(X / kx, Y / ky, 0))', [[
+if M.half ~= "full" then kx, ky = D.ps5_icon_k() end
+        pcall(function()
+            D.ps5_icon_set(el, kx, ky)
+            el.main:call("set_Position", Vector3f.new(X, Y, 0))]] },
+    -- Items and doors behind walls were shown, and doors already open.
+    { 'add(dr, c.x, c.y, c.z, 1.1)', [[
+if (c.x - hp.x) ^ 2 + (c.z - hp.z) ^ 2 > FI_RANGE * FI_RANGE or math.abs(c.y - hp.y) >= 2.0 then return end
+                local v = safe(function() return dr:get_field("_PeekedWork"):call("GetValue", 0):get_field("Value") end)
+                if type(v) == "number" and v > 0.3 then return end
+                if not D.ps5_sees(hp, c.x, c.y + 1.1, c.z, 0.75) then return end
+                local o = add(dr, c.x, c.y, c.z, 1.1)
+                if o then o.door = dr end]] },
+    { 'local o = add(si, p.x, p.y, p.z, 0.2)', [[
+if dx * dx + dz * dz > 1.7 ^ 2 and not D.ps5_sees(hp, p.x, p.y + 0.15, p.z, 0.45) then return end
+                    if dx * dx + dz * dz <= 1.7 ^ 2 and not st.ps5_reach(si, hp) then return end
+                    local o = add(si, p.x, p.y, p.z, 0.2)
+                    if o then o.pos = Vector3f.new(D.ps5_item_pos(it, si, go, p)) end]] },
+    -- collect player 1's icons
+    { 'local b = l:call("get_Item", i)\n                    for _, f in ipairs(FI_P1_PANELS) do', [[
+local b = l:call("get_Item", i)
+                    if i == 0 then
+                        D.ps5_p1_old, D.ps5_p1 = {}, {}
+                        for _, w in ipairs(D.ps5_p1_prev or {}) do D.ps5_p1_old[w.b:get_address()] = w end
+                        D.ps5_p1_prev = D.ps5_p1
+                    end
+                    D.ps5_p1[#D.ps5_p1 + 1] = D.ps5_p1_old[b:get_address()] or { b = b:add_ref(), k = 0 }
+                    for _, f in ipairs(FI_P1_PANELS) do]] },
+    { 'function D.fi_off() for', 'function D.fi_off() D.ps5_p1_show() for' },
+    -- when aiming, icons fade out instead of vanishing
+    { 'and not (st.ig and st.ig.open) and not hunk_is_aiming()\n        if not want or D.cam == nil then D.fi_off(); return end', [[
+and not (st.ig and st.ig.open)
+        if not want or D.cam == nil then D.fi_off(); return end]] },
+    { 'local kx, ky = D.hud_k("p2")\n        local used = 0', [[
+local kx, ky = D.ps5_icon_k()
+        if #FI.cand > 0 and (FI.ps5_n or 0) < 15 and st.frame >= (FI.ps5_at or 0) then
+            FI.ps5_n, FI.ps5_at = (FI.ps5_n or 0) + 1, st.frame + 300
+            local s, c = FI.pool[1], FI.cand[1]
+            local a, err = nil, nil
+            local okv, r = pcall(function() return vp * Vector4f.new(c.pos.x, c.pos.y, c.pos.z, 1.0) end)
+            if okv then a = r else err = r end
+            log.info(string.format("[ps5] icons 2: %d near, doors %d, %s, copy %s, ready %s, parts %s, visible %s", #FI.cand, #door_cache,
+                a and string.format("at %.2f %.2f w %.2f", a.x / a.w, a.y / a.w, a.w) or ("no position: " .. tostring(err)),
+                s and "yes" or "no", tostring(s and safe(function() return s.gui:call("get_Ready") end)), s and s.el and (s.el.icon and "yes" or "no button") or "no", tostring(s and s.shown)))
+        end
+        D.ps5_p1_watch(hp)
+        D.ps5_icons(vp, kx, ky, hp, hunk_is_aiming(), { build = fi_build, elements = fi_elements, state = sc_state, vis = sc_vis })
+        do return end
+        local used = 0]] },
     -- PS5 only: before firing, the game also asks whether the adaptive trigger of the active pad
     -- (player 1's) reached its firing point. For HUNK his own trigger is enough. Also keep his weapon
     -- from changing the trigger resistance on player 1's controller.

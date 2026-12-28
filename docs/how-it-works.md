@@ -82,10 +82,13 @@ There is no ImGui on PS5. `ingame/draw.lua` turns each rectangle, circle and pie
 
 ## 8. Compatibility fixes
 
-`compat.lua` also handles two cases outside the controllers:
+`compat.lua` also handles these cases outside the controllers:
 
 - **Inlined methods.** The PS5 compiler inlined some small methods into their callers, so a hook on them installs correctly but never runs. `ShellGeneratorBase.generate` is one: firing a gun goes straight to `generateShellProcess`, which is hooked instead for grenades, rockets and flames. When a feature does nothing on PS5, check first that the hooked method has any callers.
 - **Reach.** The mod picks up the nearest item by distance alone. Before accepting one, the runtime checks for a closed door between player 2 and the item, then casts rays to look for a wall.
+- **Camera.** Player 2's camera starts from the body and casts a fan of rays, first towards the shoulder and then backwards, so it stops before a wall instead of crossing it.
+- **Doors.** The opening speed is added every frame on PS5, so a value that is fine on PC opens a door instantly. Player 2 gets the game's own burst when running and the normal starting speed when walking, with a minimum speed until the door is fully open.
+- **Icons.** The game only draws interaction icons for player 1. Player 2 gets copies of the same GUI, driven through the same states: `FADE_IN`, `OtoB` (marker to button), `BtoO` (button to marker) and `FADE_OUT`. Door icons use the position the game itself computes for the handle. The game also reacts to player 2 being near a door and shows that icon to player 1, so those are hidden while player 1 is far away.
 
 The file also sets the defaults for the first run. Its fixes are applied to the script in memory; the mod's files are never changed.
 
@@ -99,4 +102,4 @@ The core installs handlers for fatal signals. On a crash they record the registe
 
 ## Cost
 
-Measured on a PS5 Pro in split screen, with a save loaded: about 0.7 to 2.6 ms per frame on average, 60 fps, and 15 to 21 MB of Lua heap. Isolated frames have reached 26 ms.
+Measured on a PS5 Pro in split screen, with a save loaded: about 0.7 to 2.8 ms per frame on average, 60 fps, and 15 to 22 MB of Lua heap. Isolated frames have reached 31 ms.

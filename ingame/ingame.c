@@ -119,25 +119,31 @@ static int l_state(lua_State *L) {
     lua_pushinteger(L, A->hooks); lua_pushinteger(L, A->missed); lua_pushinteger(L, A->heap_used >> 10); lua_pushnumber(L, avg); lua_pushnumber(L, (double)A->cyc_max[k] * ms);
     A->cyc_max[k] = 0; return 5;
 }
-/* Applies the fixes from compat.lua. Each anchor must appear exactly once; otherwise it is left alone. */
+/* Applies the fixes from compat.lua. Each anchor must appear exactly once; otherwise it is left alone.
+ * Everything happens in a single copy: the script is 2 MB and a copy per fix filled the heap. */
 static const char *patched(lua_State *L, const char *s, size_t *n) {
     int done = 0, all = 0; char m[80];
     lua_getglobal(L, "__patches");
     int t = lua_gettop(L);
     if (!lua_istable(L, t)) return s;
-    for (int i = 1; lua_rawgeti(L, t, i) == LUA_TTABLE; i++) {
+    size_t cap = *n + 1, len = *n;
+    for (int i = 1; lua_rawgeti(L, t, i) == LUA_TTABLE; i++, lua_pop(L, 2)) { lua_rawgeti(L, -1, 2); cap += lua_rawlen(L, -1); }
+    lua_pop(L, 1);
+    char *o = lua_newuserdatauv(L, cap, 0);              /* still alive: it stays on the stack */
+    memcpy(o, s, len); o[len] = 0;
+    for (int i = 1; lua_rawgeti(L, t, i) == LUA_TTABLE; i++, lua_pop(L, 3)) {
         all++;
         lua_rawgeti(L, -1, 1); lua_rawgeti(L, -2, 2);
-        const char *a = lua_tostring(L, -2), *b = lua_tostring(L, -1), *at = strstr(s, a);
-        if (at && !strstr(at + 1, a)) {
-            luaL_Buffer o; size_t la = strlen(a);
-            luaL_buffinitsize(L, &o, *n + strlen(b));
-            luaL_addlstring(&o, s, (size_t)(at - s)); luaL_addstring(&o, b); luaL_addlstring(&o, at + la, *n - (size_t)(at - s) - la);
-            luaL_pushresult(&o); s = lua_tolstring(L, -1, n); done++;
-        }
+        size_t la, lb;
+        const char *a = lua_tolstring(L, -2, &la), *b = lua_tolstring(L, -1, &lb);
+        char *at = strstr(o, a);
+        if (!at || strstr(at + 1, a)) continue;
+        memmove(at + lb, at + la, len - (size_t)(at - o) - la + 1);
+        memcpy(at, b, lb); len += lb - la; done++;
     }
+    lua_pop(L, 1);
     snprintf(m, sizeof m, "mod fixes: %d of %d", done, all); put(m);
-    return s;                                            /* still alive: it stays on the stack */
+    *n = len; return o;
 }
 static void step(void) {
     char s[256];
