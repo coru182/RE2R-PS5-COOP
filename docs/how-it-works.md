@@ -99,4 +99,4 @@ The core installs handlers for fatal signals. On a crash they record the registe
 
 ## Cost
 
-Measured on a PS5 Pro in split screen, with a save loaded: about 2 to 2.6 ms per frame on average, 60 fps, and 15 to 20 MB of Lua heap. Isolated frames have reached 20 ms.
+Measured on a PS5 Pro in split screen, with a save loaded: about 0.7 to 2.6 ms per frame on average, 60 fps, and 15 to 21 MB of Lua heap. Isolated frames have reached 26 ms.

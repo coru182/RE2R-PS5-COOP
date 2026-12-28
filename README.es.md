@@ -11,7 +11,7 @@
 
 ---
 
-Como en los viejos tiempos: alguien viene a casa, agarra el segundo control y se suma. El jugador 1 juega la campaña de siempre, el jugador 2 entra como HUNK con su propia cámara, armas e inventario, y la pantalla se parte en dos.
+Como en los viejos tiempos: alguien viene a casa, agarra el segundo control y se suma. El jugador 1 juega la campaña de siempre, el jugador 2 entra como HUNK, o con otro personaje elegido en el menú, con su propia cámara, armas e inventario, y la pantalla se parte en dos.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Pantalla dividida capturada en PS5: Leon a la izquierda, HUNK a la derecha">
@@ -49,7 +49,7 @@ Los pasos 3 a 6 se repiten cada vez que abrís el juego.
 
 | Acción | Quién | Botones |
 |---|---|---|
-| Entrar a la partida | Jugador 2 | Mantener **panel táctil** y apretar **Options** |
+| Entrar a la partida / salir | Jugador 2 | Mantener **panel táctil** y apretar **Options** |
 | Menú co-op | Cualquiera | Mantener **L3 + R3** un segundo |
 | Cambiar de pestaña / cerrar | Cualquiera | **L1 / R1** / **Círculo** |
 | Menú del jugador 2 | Jugador 2 | **Options** |

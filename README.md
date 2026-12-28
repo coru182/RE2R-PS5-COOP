@@ -24,7 +24,7 @@
 
 ---
 
-Remember when "do you want to play?" meant handing over the second controller? This project brings that back to Raccoon City. Player 1 plays the campaign as usual, player 2 joins as HUNK with their own camera, weapons and inventory, and the screen splits in two.
+Remember when "do you want to play?" meant handing over the second controller? This project brings that back to Raccoon City. Player 1 plays the campaign as usual, player 2 joins as HUNK, or another character picked in the menu, with their own camera, weapons and inventory, and the screen splits in two.
 
 <p align="center">
   <img src="docs/images/split-screen.webp" width="880" alt="Split-screen gameplay captured on PS5: Leon on the left, HUNK on the right">
@@ -44,7 +44,7 @@ This repository is the missing piece: a **from-scratch runtime for PS5** that lo
 
 - **Real split screen**, with an independent camera per player, at 60 fps in the sessions measured so far
 - **Second controller** as a full player: move, aim, shoot, reload, switch weapons, use the inventory
-- **Adaptive triggers handled per player**, so HUNK fires with his own trigger
+- **Adaptive triggers handled per player**, so player 2 fires with their own trigger
 - **In-game co-op menu** drawn with the game's own GUI, with PlayStation button names
 - **Settings and player 2's inventory** written to the console, with a backup of every file
 - **Memory only:** no game file is modified; closing the game removes everything
@@ -67,13 +67,18 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Area | State |
 |---|---|
 | Spawning player 2, split screen, cameras | Works on console |
-| Moving, aiming, shooting, reloading, doors | Works on console |
+| Moving, aiming, shooting, reloading | Works on console |
+| Playing as HUNK or Claire | Works on console |
+| Player 2 as any other character | Untested |
+| Player 2 pushing or bursting doors open | Known issue in version 16: does not work |
+| Door and item icons for player 2 | Known issue in version 16: not shown |
+| Player 2's camera near walls | Known issue in version 16: can end up behind the wall |
 | Co-op menu and on-screen messages | Works on console |
 | Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
 | Player 2's grenade launcher | Works on console since version 15 |
 | Player 2's rocket launcher and flamethrower | Same fix as the grenade launcher, not yet tested on console |
 | Player 2's inventory after saving and reloading | Implemented, not yet confirmed on console |
-| Characters other than HUNK, top/bottom split | Untested |
+| Top/bottom split, Shared Screen | Untested |
 | AI Companion, Biohazard Babysitting | Untested |
 | Fixed Camera, Dual Monitor, generic USB pads | Not supported (they need extra PC mods or plugins) |
 | Long sessions, bosses, cutscenes | Lightly tested |
@@ -111,7 +116,7 @@ The rest of player 2's controls are the game's own.
 
 | Action | Who | Buttons |
 |---|---|---|
-| Join | Player 2 | Hold **touchpad**, press **Options** |
+| Join / leave | Player 2 | Hold **touchpad**, press **Options** |
 | Co-op menu | Either | Hold **L3 + R3** for one second |
 | Change tab / close the menu | Either | **L1 / R1** / **Circle** |
 | Player 2 menu | Player 2 | **Options** |
