@@ -78,7 +78,7 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
 | Player 2's grenade launcher | Works on console since version 15 |
 | Player 2's rocket launcher and flamethrower | Same fix as the grenade launcher, not yet tested on console |
-| Player 2's inventory after saving and reloading | Implemented, not yet confirmed on console |
+| Player 2's inventory after saving and reloading | Works on console: items and ammo came back after saving at a typewriter, returning to the title and loading. Not yet tested with a full game restart in between |
 | Top/bottom split, Shared Screen | Untested |
 | AI Companion, Biohazard Babysitting | Untested |
 | Fixed Camera, Dual Monitor, generic USB pads | Not supported (they need extra PC mods or plugins) |

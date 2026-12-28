@@ -4,6 +4,8 @@ Numbers match the version `re2lua.elf` shows when it starts.
 
 ## 21
 
+Released as 0.9.
+
 - Player 1 no longer sees the icons of doors and items that only player 2 is next to. Not yet confirmed on console.
 
 ## 20
