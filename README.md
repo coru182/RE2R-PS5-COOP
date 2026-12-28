@@ -142,6 +142,7 @@ Every run writes a log to `/data/re2core/re2lua.txt`. Start there.
 
 | Message | What to do |
 |---|---|
+| *supported version of RE2 not found* | Release 0.9 and earlier: the game is not running, or it is a different build |
 | *RE2 is not open* | Open the game, wait for the main menu and send the payload again |
 | *this version of RE2 is not supported* | The installed build is not the one with 80165 types |
 | *the open game (...) is not the supported RE2* | Another game is open, or it is an RE2 release with a different ID |
