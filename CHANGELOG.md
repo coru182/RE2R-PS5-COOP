@@ -4,7 +4,7 @@ Numbers match the version `re2lua.elf` shows when it starts.
 
 ## 21
 
-Released as 0.9.
+Released as 0.9. Player 2's items and ammo confirmed on console after saving, closing the game and loading.
 
 - Player 1 no longer sees the icons of doors and items that only player 2 is next to. Not yet confirmed on console.
 
