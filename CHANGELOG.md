@@ -4,9 +4,10 @@ Numbers match the version `re2lua.elf` shows when it starts.
 
 ## 22
 
+Released as 0.9.1. Confirmed on console.
+
 - Clearer messages when it cannot start: the game is closed, a different game is open, the build of RE2 is not supported, or the co-op mod is not version 1.6.1. All of them leave the game untouched.
 - Warns when the mod's script was edited and a fix cannot be applied.
-- Not yet run on console.
 
 ## 21
 
