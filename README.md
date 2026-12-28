@@ -142,8 +142,12 @@ Every run writes a log to `/data/re2core/re2lua.txt`. Start there.
 
 | Message | What to do |
 |---|---|
-| *supported version of RE2 not found* | The game is not running, or it is a different build |
+| *RE2 is not open* | Open the game, wait for the main menu and send the payload again |
+| *this version of RE2 is not supported* | The installed build is not the one with 80165 types |
+| *the open game (...) is not the supported RE2* | Another game is open, or it is an RE2 release with a different ID |
+| *this needs version 1.6.1 of the co-op mod* | Download that version from the mod's page and copy its two files again |
 | *mod missing from /data/re2core/mod* | Copy the two `.lua` files from step 2 |
+| *the mod's script is not the original one* | The file was edited or damaged. Copy the original again |
 | *the core is already loaded* | Close the game, open it again and resend the payload |
 | *Second controller missing* | Turn it on and sign in with another user |
 | *HUNK could not be created here* | Move to a more open room and try again |

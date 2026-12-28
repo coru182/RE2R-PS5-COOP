@@ -163,6 +163,40 @@ static int load_scripts(void) {
     }
     return !n || !add_script("monitor", script, (size_t)(script_end - script));
 }
+/* The fixes in compat.lua are written for one version of the mod: with another one only some would apply. */
+#define MOD_VERSION "1.6.1"
+static bool check_mod(char *msg, size_t n) {
+    static const char key[] = "st.MOD_VERSION = \"";
+    for (uint32_t i = 0; i < nscr; i++) {
+        if (strcmp(scr[i].name, "re2coop_main.lua")) continue;
+        const char *v = strstr((const char *)text + scr[i].off, key);
+        int len = v ? (int)strcspn(v += sizeof key - 1, "\"\r\n") : 0;
+        if (len > 20) len = 20;
+        say("  mod version: %.*s", v ? len : 7, v ? v : "unknown");
+        if (v && len == (int)strlen(MOD_VERSION) && !strncmp(v, MOD_VERSION, (size_t)len)) return true;
+        snprintf(msg, n, "this needs version " MOD_VERSION " of the co-op mod, and the one installed is %.*s. Nothing was modified.", v ? len : 7, v ? v : "unknown");
+        return false;
+    }
+    snprintf(msg, n, "re2coop_main.lua is missing from /data/re2core/mod. Nothing was modified.");
+    return false;
+}
+/* Why no supported game was found: RE2 in another build, another game, or nothing open. */
+static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
+    const char *other = NULL;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(ps[i].title, "PPSA04288")) {
+            uint64_t b = plat_mapbase(ps[i].pid); uint32_t h[5] = {0};
+            bool r = b && plat_read(ps[i].pid, b + TDB_AT, h, sizeof h);
+            say("  RE2 is open, base 0x%llx, read %s: %08x %u %u %u %u", (unsigned long long)b, r ? "yes" : "NO", h[0], h[1], h[2], h[3], h[4]);
+            return r ? "this version of RE2 is not supported (it needs the one with 80165 types). Nothing was modified."
+                     : "RE2 is open but its memory could not be read. Nothing was modified.";
+        }
+        if (!strncmp(ps[i].title, "PPSA", 4) || !strncmp(ps[i].title, "CUSA", 4)) other = ps[i].title;
+    }
+    if (!other) return "RE2 is not open. Open it, wait for the main menu and send this again.";
+    snprintf(msg, size, "the open game (%s) is not the supported RE2 (PPSA04288). Nothing was modified.", other);
+    return msg;
+}
 /* ---- mod files: /data/re2core/datos. Each is written separately and then replaces the previous one,
  * which is kept as .bak: a power cut never leaves a half-written file. */
 static __typeof__(((Arena *)0)->file) fil; static uint32_t nfil, nsaved;
@@ -240,11 +274,11 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re2lua 21: starting. Stay in the menu until the next message.");
+    plat_notify("re2lua 22: starting. Stay in the menu until the next message.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re2lua.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2lua 21, firmware 0x%08x", plat_firmware());
+    say("re2lua 22, firmware 0x%08x", plat_firmware());
 
     /* 1. checks: nothing is written before step 3 */
     Proc ps[16];
@@ -253,7 +287,7 @@ int main(void) {
         uint64_t b = plat_mapbase(ps[i].pid);
         if (b && same_game(ps[i].pid, b)) { pid = ps[i].pid; base = b; }
     }
-    if (!pid) return end(1, "supported version of RE2 not found. Nothing was modified.");
+    if (!pid) return end(1, no_game(ps, n, msg, sizeof msg));
     say("RE2 pid %d, base 0x%llx", pid, (unsigned long long)base);
     slot = base + SLOT_AT;
     uint64_t v = 0, fn = base + UPDATE_AT, cave = base + CAVE_AT;
@@ -286,6 +320,7 @@ int main(void) {
     say("bridge %zu bytes, core %zu bytes, mmap 0x%llx", bl, so, (unsigned long long)f_mmap);
 
     if (load_scripts()) return end(1, "mod missing from /data/re2core/mod (.lua files). Nothing was modified.");
+    if (!check_mod(msg, sizeof msg)) return end(1, msg);
     load_files();
     uint64_t hz = tsc_rate();
     say("clock %.0f MHz, scripts %u, %.1f MB", hz / 1e6, nscr, text_len / 1048576.0);

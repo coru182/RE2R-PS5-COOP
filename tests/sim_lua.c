@@ -1,7 +1,7 @@
 /* Simulated game for re2lua. A thread calls the function with known arguments and checks that
  * nothing changes: registers, xmm, stack. With EBOOT it loads the real game data.
  * With LIVE (tdb_live.bin) it runs real game functions on objects built here.
- * MODE: ok | hit | exception | noplayer | nomem | lowmem | other | dirty | nofunc */
+ * MODE: ok | hit | exception | noplayer | nomem | lowmem | other | othergame | closed | dirty | nofunc */
 #include <dlfcn.h>
 #include <pthread.h>
 #include <signal.h>
@@ -216,7 +216,7 @@ static void init(void) {
     if (getenv("LIVE")) load_live(getenv("LIVE"));
     uint8_t *t = g + TDB_AT;
     uint32_t h[5] = {0x424454, 70, 0, N_TYPES, N_METH};
-    if (!strcmp(mode, "other")) h[3]++;
+    if (!strncmp(mode, "other", 5)) h[3]++;
     memcpy(t, h, sizeof h);
     uint64_t tab; memcpy(&tab, t + 0x70, 8);
     if (!tab) { tab = 0x100; memcpy(t + 0x70, &tab, 8); }
@@ -229,7 +229,7 @@ static void init(void) {
     pthread_t p; pthread_create(&p, NULL, loop, NULL);
     if (hpc2 && strcmp(mode, "exception")) pthread_create(&p, NULL, fight, NULL);
 }
-int plat_games(Proc *o, int max) { (void)max; init(); o->pid = 5; strcpy(o->title, "PPSA04288"); return 1; }
+int plat_games(Proc *o, int max) { (void)max; init(); o->pid = 5; if (!strcmp(mode, "closed")) return 0; strcpy(o->title, strcmp(mode, "othergame") ? "PPSA04288" : "PPSA00001"); return 1; }
 uint64_t plat_mapbase(int pid) { (void)pid; return (uint64_t)(uintptr_t)g; }
 int plat_regions(int p, Region *o, int m) { (void)p; (void)o; (void)m; return -1; }
 bool plat_read(int pid, uint64_t a, void *b, size_t n) { (void)pid; memcpy(b, (void *)(uintptr_t)a, n); return true; }

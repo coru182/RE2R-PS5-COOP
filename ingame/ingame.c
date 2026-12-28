@@ -143,6 +143,7 @@ static const char *patched(lua_State *L, const char *s, size_t *n) {
     }
     lua_pop(L, 1);
     snprintf(m, sizeof m, "mod fixes: %d of %d", done, all); put(m);
+    if (done < all) put("[core] @The mod's script is not the original one: some fixes could not be applied.");
     *n = len; return o;
 }
 static void step(void) {
