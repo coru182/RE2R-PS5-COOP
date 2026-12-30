@@ -98,7 +98,7 @@ The runtime uses fixed addresses, so it only works with known builds of the game
 | Build | State |
 |---|---|
 | **80165 types** | Works on console. Every result under [Status](#status) comes from this one |
-| **80240 types** (version 01.000.003) | Included since version 23, not yet confirmed on console. The same addresses worked for a contributor on firmware 14.40 ([issue 1](../../issues/1)). Releases up to 0.9.1 do not support it |
+| **80240 types** (version 01.000.003) | Included since version 23, not yet confirmed on console. The same addresses worked for two people on firmware 14.40 ([issue 1](../../issues/1)). Needs the test release [0.9.2-beta](../../releases/tag/0.9.2-beta) |
 
 It checks the build before writing anything, and on any other it exits without touching the game.
 
