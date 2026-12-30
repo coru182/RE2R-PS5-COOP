@@ -30,7 +30,7 @@ Este repositorio aporta lo que faltaba: un **entorno propio para PS5** que se ca
 ## Requisitos
 
 - Una PS5 que ya pueda ejecutar payloads ELF. Probado en PS5 Pro con firmware 14.23.
-- Resident Evil 2 de PS5, `PPSA04288`, en la versión compatible: la que tiene **80165 tipos**. Con cualquier otra, el programa avisa y no modifica nada.
+- Resident Evil 2 de PS5, `PPSA04288`, en una de las dos versiones compatibles: la de **80165 tipos**, o la de **80240 tipos** (01.000.003), incluida desde la versión 23 y todavía sin confirmar en consola. Con cualquier otra, el programa avisa y no modifica nada.
 - El mod [Local Couch Co-op](https://www.nexusmods.com/residentevil22019/mods/2938) **1.6.1**.
 - Dos controles, cada uno con un usuario distinto. Puede ser un invitado.
 

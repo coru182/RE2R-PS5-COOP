@@ -14,6 +14,7 @@
 #include "image.h"
 #include "game_version.h"
 static uint8_t *g;
+static const GameBuild *V = &BUILDS[0];                  /* BUILD: which one to simulate; EBOOT and LIVE only with the first */
 static const char *mode = "ok";
 static volatile unsigned long calls, bad, blows;
 static void *m_mmap(void *a, size_t n, int p, int f, int fd, long o) {
@@ -61,17 +62,17 @@ static void engine(uint64_t app) {
     w64(A(g) + 0x8CF34B0, 0x51D); w64(A(g) + 0x8CF34A8, 0x20000);
     for (uint8_t *p = g + 0x5a1c000; p < g + 0x6698000; p++) if (!p[-1] && !strncmp((char *)p, "via.motion.MotionBankResource", 30)) { uint64_t *ti = calloc(12, 8), *l = calloc(4, 8); ti[4] = A(p); l[0] = l[1] = A(ti); w64(A(g) + 0x8D333B0, A(l)); w64(A(g) + 0x8D333B8, 2); break; }
     static const char *const n[] = {"UpdateBehavior", "UpdateMotion", "UpdateConstraintsBegin", "LateUpdateBehavior", "BeginRendering", "EndRendering"};
-    jump(UPDATE_AT + 0x40, e_moment);
+    jump(V->update + 0x40, e_moment);
     entries = (uint8_t *)(uintptr_t)app + 0x6F8;
     for (int i = 0; i < 6; i++) {
         uint8_t *e = entries + (40 + i * 7) * 0xD0; char *s = NULL; size_t l = strlen(n[i]) + 1;
         for (uint8_t *p = g + 0x5a1c000; p < g + 0x6698000 && !s; p++) if (p[-1] == 0 && !memcmp(p, n[i], l)) s = (char *)p;
         if (!s) { printf("name not found %s\n", n[i]); bad++; }
-        w64(A(e) + 8, A(g) + UPDATE_AT + 0x40); w64(A(e) + 0x18, A(s));
+        w64(A(e) + 8, A(g) + V->update + 0x40); w64(A(e) + 0x18, A(s));
     }
 }
 static void objects(void) {
-    types_at = g + TDB_AT + 0; uint64_t off; memcpy(&off, g + TDB_AT + 0x60, 8); types_at += off;
+    types_at = g + V->tdb + 0; uint64_t off; memcpy(&off, g + V->tdb + 0x60, 8); types_at += off;
     uint64_t *vt = calloc(4, 8); vt[0] = 0x50; vt[1] = A(types_at) + T_HPC * 0x50ull;       /* fields start at 0x50 */
     w64(A(types_at) + T_HPC * 0x50ull + 0x48, A(vt + 1));
     uint64_t hpc = obj(T_HPC, 0x200); hp = (uint32_t *)(uintptr_t)(hpc + 0x54); hp[0] = 1200; hp[1] = 1200;
@@ -147,7 +148,7 @@ static void redirect(uint8_t *mt) {
         0x2f4a10, 0x266500, 0x279dc0, 0x1061a80, 0x9cab80, 0x2479a0, 0x2ca760, 0x2ca770, 0x255920};
     uint8_t *real = calloc(1, 0x5a1c000);                    /* also whatever those functions call internally */
     for (size_t j = 0; j < sizeof keep / 4; j++) spare(real, keep[j], 5);
-    for (uint32_t i = 0; i < N_METH; i++) {
+    for (uint32_t i = 0; i < V->methods; i++) {
         uint64_t v; memcpy(&v, mt + i * 16ull + 8, 8);
         bool k = !v, in = v && v - A(g) < 0x5a1c000 && real[v - A(g)];
         for (size_t j = 0; j < sizeof keep / 4; j++) k |= v == A(g) + keep[j];
@@ -169,26 +170,26 @@ static void redirect(uint8_t *mt) {
         else { code[0] = 0x48; code[1] = 0xB8; memcpy(code + 2, &x, 8); code[10] = 0xC3; code += 16; }
         memcpy(mt + m * 16ull + 8, &at, 8);
     }
-    uint64_t *all = calloc(N_TYPES, 8), one = obj(T_RT, 0x100);
-    for (uint32_t i = 0; i < N_TYPES; i++) all[i] = one;
+    uint64_t *all = calloc(V->types, 8), one = obj(T_RT, 0x100);
+    for (uint32_t i = 0; i < V->types; i++) all[i] = one;
     w64(A(g) + 0x2479aa + 0x8adad1e, A(all));
 }
 static void load_live(const char *p) {
     DumpHeader h; FILE *f = fopen(p, "rb");
     if (!f || fread(&h, sizeof h, 1, f) != 1) { puts("could not open LIVE"); _exit(97); }
-    uint8_t *t = g + TDB_AT;
+    uint8_t *t = g + V->tdb;
     if (fread(t, 1, h.size, f) != h.size) _exit(97);
     fclose(f); mapped = h.mapbase;
     for (unsigned o = 0x58; o <= 0xE0; o += 8) { uint64_t v; memcpy(&v, t + o, 8); if (v >= h.tdb) { v -= h.tdb; memcpy(t + o, &v, 8); } }
     uint64_t mo, to; memcpy(&mo, t + 0x70, 8); memcpy(&to, t + 0x60, 8);
-    for (uint32_t i = 0; i < N_METH; i++) { uint64_t v; memcpy(&v, t + mo + i * 16ull + 8, 8); if (v) { v += A(g) - h.mapbase; memcpy(t + mo + i * 16ull + 8, &v, 8); } }
-    for (uint32_t i = 0; i < N_TYPES; i++) memset(t + to + i * 0x50ull + 0x48, 0, 8);
+    for (uint32_t i = 0; i < V->methods; i++) { uint64_t v; memcpy(&v, t + mo + i * 16ull + 8, 8); if (v) { v += A(g) - h.mapbase; memcpy(t + mo + i * 16ull + 8, &v, 8); } }
+    for (uint32_t i = 0; i < V->types; i++) memset(t + to + i * 0x50ull + 0x48, 0, 8);
     objects();
     redirect(t + mo);
 }
 static void *loop(void *x) {
     (void)x;
-    double (*f)(long, long, long, long, long, long, double, double) = (void *)(g + UPDATE_AT);
+    double (*f)(long, long, long, long, long, long, double, double) = (void *)(g + V->update);
     my_ctx = ctx; ctx[0x60 / 8] = A(heap0);
     ctx[0x50 / 8] = A(frame);
     long c = (long)A(ctx);
@@ -209,23 +210,26 @@ static double body(long a, long b, long c, long d, long e, long f, double x, dou
 static void init(void) {
     if (g) return;
     if (getenv("MODE")) mode = getenv("MODE");
+    if (getenv("BUILD")) V = &BUILDS[atoi(getenv("BUILD"))];
     struct sigaction sa = {0}; sa.sa_sigaction = crash; sa.sa_flags = SA_SIGINFO; sigaction(SIGSEGV, &sa, 0); sigaction(SIGILL, &sa, 0); sigaction(SIGBUS, &sa, 0); sigaction(SIGTRAP, &sa, 0);
     g = mmap(NULL, 0xC400000, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     Image im;
     if (getenv("EBOOT") && !image_load(&im, getenv("EBOOT"))) { for (int i = 0; i < im.n; i++) memcpy(g + im.seg[i].va, im.seg[i].data, im.seg[i].size); image_free(&im); }
     if (getenv("LIVE")) load_live(getenv("LIVE"));
-    uint8_t *t = g + TDB_AT;
-    uint32_t h[5] = {0x424454, 70, 0, N_TYPES, N_METH};
+    uint8_t *t = g + V->tdb;
+    uint32_t h[5] = {0x424454, 70, 0, V->types, V->methods};
     if (!strncmp(mode, "other", 5)) h[3]++;
     memcpy(t, h, sizeof h);
     uint64_t tab; memcpy(&tab, t + 0x70, 8);
     if (!tab) { tab = 0x100; memcpy(t + 0x70, &tab, 8); }
-    uint64_t f = (uint64_t)(uintptr_t)g + UPDATE_AT, go = (uint64_t)(uintptr_t)body;
+    uint64_t f = (uint64_t)(uintptr_t)g + V->update, go = (uint64_t)(uintptr_t)body;
     memcpy(t + tab + UPDATE_ID * 16ull + 8, &f, 8);
+    uint64_t f2 = A(g) + V->gui_update, f3 = A(g) + V->flow_update;
+    memcpy(t + tab + GUI_UPDATE_ID * 16ull + 8, &f2, 8); memcpy(t + tab + FLOW_UPDATE_ID * 16ull + 8, &f3, 8);
     /* same prologue as the real function; then calls body with the arguments intact */
     uint8_t code[] = {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56, 0x48,0xB8,0,0,0,0,0,0,0,0, 0xFF,0xD0, 0x41,0x5E,0x41,0x5F,0x5D,0xC3};
-    memcpy(code + 10, &go, 8); memcpy(g + UPDATE_AT, code, sizeof code);
-    if (!strcmp(mode, "dirty")) g[SLOT_AT] = 9;
+    memcpy(code + 10, &go, 8); memcpy(g + V->update, code, sizeof code);
+    if (!strcmp(mode, "dirty")) g[V->tdb + SLOT_IN_TDB] = 9;
     pthread_t p; pthread_create(&p, NULL, loop, NULL);
     if (hpc2 && strcmp(mode, "exception")) pthread_create(&p, NULL, fight, NULL);
 }

@@ -2,6 +2,12 @@
 
 Numbers match the version `re2lua.elf` shows when it starts.
 
+## 23
+
+- One `re2lua.elf` for two builds of the game: 80165 types, and 80240 types (version 01.000.003). It picks the addresses after recognising the build. `re2hook` and `re2dump` do the same. Addresses contributed by glvckoma in issue 1.
+- Hooks take about half the free code space, since the newer build has less of it.
+- Not yet run on console.
+
 ## 22
 
 Released as 0.9.1. Confirmed on console.

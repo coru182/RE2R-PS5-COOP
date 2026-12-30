@@ -37,7 +37,7 @@ build/prelude.o: build/prelude.c
 # The console programs, running against a simulated game.
 re2dump_pc: payload/tdb_dump.c payload/plat_pc.c core/tdb.c host/image.c $(HEADERS)
 	$(CC) $(CFLAGS) -Ihost -o $@ $(filter %.c,$^)
-re2hook_pc: payload/hook_probe.c tests/sim_hook.c payload/hook_probe.h payload/platform.h
+re2hook_pc: payload/hook_probe.c tests/sim_hook.c payload/hook_probe.h payload/platform.h payload/game_version.h core/builds.h
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lpthread
 
 test: re2host re2dump_pc re2hook_pc
@@ -57,7 +57,7 @@ build/ingame.so: $(CORE_SRC) ingame/runtime.c $(wildcard core/*.h ingame/*.h)
 	ld.lld -shared -Bsymbolic -z norelro -z now -e core_frame -o $@ build/ig/*.o
 
 LOADER_SRC := payload/loader.c payload/blob.S ingame/bridge.S
-LOADER_DEP := build/ingame.so $(wildcard ingame/*.lua payload/*.h ingame/*.h)
+LOADER_DEP := build/ingame.so $(wildcard ingame/*.lua core/*.h payload/*.h ingame/*.h)
 re2lua_pc: $(LOADER_SRC) tests/sim_lua.c host/image.c $(LOADER_DEP)
 	$(CC) $(CFLAGS) -DWAIT_S=$(WAIT) -DDETACH=1 -DNO_BLACK_BOX -Ihost -Iingame -o $@ $(LOADER_SRC) tests/sim_lua.c host/image.c -lpthread -lm -ldl
 test-core: re2lua_pc
@@ -73,7 +73,7 @@ payloads: re2lua.elf re2hook.elf re2dump.elf
 re2lua.elf: $(LOADER_SRC) payload/plat_ps5.c $(LOADER_DEP)
 	$(PS5_CC) $(PS5_FLAGS) -o $@ $(LOADER_SRC) payload/plat_ps5.c
 	$(CHECK_SDK)
-re2hook.elf: payload/hook_probe.c payload/plat_ps5.c $(wildcard payload/*.h)
+re2hook.elf: payload/hook_probe.c payload/plat_ps5.c $(wildcard payload/*.h) core/builds.h
 	$(PS5_CC) $(PS5_FLAGS) -o $@ $(filter %.c,$^)
 	$(CHECK_SDK)
 re2dump.elf: payload/tdb_dump.c payload/plat_ps5.c core/tdb.c $(HEADERS)

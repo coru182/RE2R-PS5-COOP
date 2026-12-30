@@ -8,17 +8,13 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "builds.h"
 #include "tdb.h"
 
 #define CHUNK (1u << 20)
-/* Where the TDB is in the supported build. */
-#define KNOWN_TDB 0x6f75be0ull
-/* Data area to search if the build differs. Code is never read. */
-#define SCAN_FROM 0x5a1c000ull
-#define SCAN_TO   0x8c56000ull
-
-/* Start, within the executable, of the segment holding the TDB. */
-#define DATA_SEG 0x6794000ull
+/* Data area to search in an unknown build. It starts after the code of every known one: code is never read. */
+#define SCAN_FROM 0x5a80000ull
+#define SCAN_TO   0x8cc6000ull
 
 static FILE *flog;
 static char why[160] = "no running game recognised";  /* reason, for the notification */
@@ -29,26 +25,27 @@ void say(const char *f, ...) {
     if (flog) { fprintf(flog, "%s\n", s); fflush(flog); fsync(fileno(flog)); }   /* survives an abrupt end */
 }
 
-static bool known(int pid, uint64_t base, uint8_t head[0x100]) {
-    return plat_read(pid, base + KNOWN_TDB, head, 0x100) && tdb_measure(head, base + KNOWN_TDB);
+/* The type database at the place of a known build: its address, or 0. */
+static uint64_t known(int pid, uint64_t base, const GameBuild *g, uint8_t head[0x100]) {
+    uint64_t at = base + g->tdb;
+    return plat_read(pid, at, head, 0x100) && tdb_measure(head, at) ? at : 0;
 }
 
 /* If the system does not say where the executable is (or gets it wrong), try each memory region. */
-static uint64_t find_base(int pid, uint8_t head[0x100]) {
+static uint64_t find_base(int pid, uint64_t *at, uint8_t head[0x100]) {
     enum { MAX = 8192 };
     Region *r = malloc(MAX * sizeof *r);
     int n = r ? plat_regions(pid, r, MAX) : -1;
     uint64_t base = 0;
     say("  memory regions: %d", n);
-    for (int i = 0; i < n && !base; i++) {
-        uint64_t c[2] = {r[i].start, r[i].start - DATA_SEG};
-        for (int k = 0; k < 2 && !base; k++) {
-            uint64_t want = c[k] + KNOWN_TDB;
-            if (c[k] > r[i].start) continue;
+    for (int i = 0; i < n && !base; i++)
+        for (int k = 0; k < 2 * NBUILDS && !base; k++) {
+            const GameBuild *g = &BUILDS[k / 2];
+            uint64_t b = k & 1 ? r[i].start - g->data_seg : r[i].start, want = b + g->tdb;
+            if (b > r[i].start) continue;
             for (int j = 0; j < n; j++)                   /* only read if the region exists and is readable */
-                if (want >= r[j].start && want + 0x100 <= r[j].end && (r[j].prot & 1)) { if (known(pid, c[k], head)) base = c[k]; break; }
+                if (want >= r[j].start && want + 0x100 <= r[j].end && (r[j].prot & 1)) { if ((*at = known(pid, b, g, head))) base = b; break; }
         }
-    }
     for (int i = 0, m = 0; i < n && !base && m < 40; i++)
         if (r[i].end - r[i].start >= 0x100000) { say("    0x%llx-0x%llx protection %d", (unsigned long long)r[i].start, (unsigned long long)r[i].end, r[i].prot); m++; }
     free(r);
@@ -90,10 +87,11 @@ static int inspect(const Proc *p) {
     say("Game %s (pid %d)", p->title, p->pid);
     uint64_t base = plat_mapbase(p->pid);
     say("  executable according to the system: 0x%llx", (unsigned long long)base);
-    uint64_t at = base && known(p->pid, base, head) ? base + KNOWN_TDB : 0;
+    uint64_t at = 0;
+    for (int i = 0; base && !at && i < NBUILDS; i++) at = known(p->pid, base, &BUILDS[i], head);
     if (!at) {
-        uint64_t b2 = find_base(p->pid, head);
-        if (b2) { base = b2; at = b2 + KNOWN_TDB; say("  executable found through the memory map: 0x%llx", (unsigned long long)base); }
+        uint64_t b2 = find_base(p->pid, &at, head);
+        if (b2) { base = b2; say("  executable found through the memory map: 0x%llx", (unsigned long long)base); }
         else if (base) at = scan_tdb(p->pid, base, head);
     }
     say("  read method: %s", plat_reader());
@@ -153,18 +151,18 @@ static int inspect(const Proc *p) {
 
 int main(void) {
     char path[256];
-    plat_notify("re2dump 4: starting, reading RE2...");
+    plat_notify("re2dump 5: starting, reading RE2...");
     if (mkdir(plat_dir(), 0777) && errno != EEXIST) say("could not create %s", plat_dir());
     snprintf(path, sizeof path, "%s/re2dump.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2dump 4 (read only), firmware 0x%08x", plat_firmware());
+    say("re2dump 5 (read only), firmware 0x%08x", plat_firmware());
     Proc ps[16];
     int n = plat_games(ps, 16), r = 1;
     say("running games: %d", n);
     for (int i = 0; i < n && r == 1; i++) r = inspect(&ps[i]);
     if (r == 1) {
         char msg[256];
-        snprintf(msg, sizeof msg, "re2dump 4: could not read RE2.\n%s", why);
+        snprintf(msg, sizeof msg, "re2dump 5: could not read RE2.\n%s", why);
         plat_notify(msg);
     }
     if (r == 2) plat_notify("re2dump: found RE2 but the read failed.\nDetails in /data/re2core/re2dump.txt");

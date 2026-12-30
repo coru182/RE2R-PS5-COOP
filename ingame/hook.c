@@ -7,6 +7,7 @@
 #include <string.h>
 #include "game.h"
 #include "lauxlib.h"
+#include "builds.h"
 
 static Arena *A;
 static const Tdb *T;
@@ -217,7 +218,7 @@ void hooks_init(Arena *a, ReBackend *b, const Tdb *t) {
 void hooks_core(ReCore *c) { core = c; }
 
 /* ---- frame stages: the engine's table keeps a pointer to each */
-enum { G_APP = 0x8CF34A0, TABLE = 0x6F8, STEP = 0xD0, ENTRIES = 1024, NEV = 6 };
+enum { TABLE = 0x6F8, STEP = 0xD0, ENTRIES = 1024, NEV = 6 };
 static const char *const EV[NEV] = {"UpdateBehavior", "UpdateMotion", "UpdateConstraintsBegin", "LateUpdateBehavior", "BeginRendering", "EndRendering"};
 static void (**slot_fn[NEV])(void *), (*orig[NEV])(void *);
 static void (*frame_end)(void);
@@ -250,14 +251,14 @@ static void ev(int i, bool post) {
 WRAP(0) WRAP(1) WRAP(2) WRAP(3) WRAP(4) WRAP(5)
 bool entries_install(void (*on_end)(void)) {
     static void (*const w[NEV])(void *) = {w0, w1, w2, w3, w4, w5};
-    uint8_t *app = *(uint8_t **)(uintptr_t)(A->base + G_APP);
+    uint8_t *app = *(uint8_t **)(uintptr_t)(A->base + BUILDS[A->build].g_app);
     int found = 0;
     frame_end = on_end;
     for (int k = 0; app && k < ENTRIES; k++) {
         uint8_t *e = app + TABLE + k * STEP; const char *name; uint64_t f;
         memcpy(&name, e + 0x18, 8); memcpy(&f, e + 8, 8);
         uint64_t off = (uint64_t)(uintptr_t)name - A->base;
-        if (off < 0x5a1c000 || off > 0x6698000 || f < A->base || f - A->base > 0x5a18000) continue;   /* name in read-only data, function in code */
+        if (off < BUILDS[A->build].rodata || off > BUILDS[A->build].rodata_end || f < A->base || f - A->base > BUILDS[A->build].code_end) continue;   /* name in read-only data, function in code */
         for (int i = 0; i < NEV; i++) if (!orig[i] && !strcmp(name, EV[i])) { slot_fn[i] = (void (**)(void *))(void *)(e + 8); orig[i] = *slot_fn[i]; found++; }
     }
     if (found != NEV) { memset(orig, 0, sizeof orig); return false; }

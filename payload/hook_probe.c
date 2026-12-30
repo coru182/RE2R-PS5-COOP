@@ -8,17 +8,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "game_version.h"
 #include "hook_probe.h"
 
-#define TDB_AT   0x6f75be0ull
-#define N_TYPES  80165u
-#define N_METH   536133u
-#define CAVE_AT  0x5a18100ull       /* free space at the end of the code */
-#define COUNT_AT (TDB_AT + 0xE8)    /* 8 bytes of padding between the TDB header and its modules */
-
-static const struct { const char *name; uint32_t method; uint64_t at; } target[] = {
-    {"InputSystem:update", 140325, 0x9cab80}, {"GUIMaster:update", 96705, 0xa1b8d0}, {"MainFlowManager:update", 99107, 0xeb5480}};
-enum { TARGETS = sizeof target / sizeof *target };
+enum { TARGETS = 3 };
 
 static FILE *flog;
 void say(const char *f, ...) {
@@ -35,38 +28,27 @@ static int end(int r, const char *msg) {
     if (flog) fclose(flog);
     return r;
 }
-static bool rd64(int pid, uint64_t a, uint64_t *v) { return plat_read(pid, a, v, 8); }
-
-/* The executable must be exactly the supported one: checked before writing anything. */
-static bool same_game(int pid, uint64_t base) {
-    uint32_t h[5]; uint64_t tab, fn;
-    if (!plat_read(pid, base + TDB_AT, h, sizeof h) || memcmp(h, "TDB", 4) || h[1] != 70 || h[3] != N_TYPES || h[4] != N_METH) return false;
-    if (!rd64(pid, base + TDB_AT + 0x70, &tab)) return false;
-    if (tab < base) tab += base + TDB_AT;
-    for (int i = 0; i < TARGETS; i++)
-        if (!rd64(pid, tab + target[i].method * 16ull + 8, &fn) || fn != base + target[i].at) return false;
-    return true;
-}
-
 int main(void) {
     char path[256];
-    plat_notify("re2hook 2: starting. Leave the console alone for 30 seconds.");
+    plat_notify("re2hook 3: starting. Leave the console alone for 30 seconds.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re2hook.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2hook 2, firmware 0x%08x", plat_firmware());
+    say("re2hook 3, firmware 0x%08x", plat_firmware());
     Proc ps[16];
     int n = plat_games(ps, 16), pid = 0;
     uint64_t base = 0;
+    const GameBuild *g = NULL;
     for (int i = 0; i < n && !pid; i++) {
         uint64_t b = plat_mapbase(ps[i].pid);
-        if (b && same_game(ps[i].pid, b)) { pid = ps[i].pid; base = b; }
+        if (b && (g = game_build(ps[i].pid, b))) { pid = ps[i].pid; base = b; }
     }
     if (!pid) return end(1, "supported version of RE2 not found. Nothing was modified.");
-    say("RE2 pid %d, base 0x%llx, supported version", pid, (unsigned long long)base);
+    say("RE2 pid %d, base 0x%llx, build with %u types", pid, (unsigned long long)base, g->types);
+    const struct { const char *name; uint64_t at; } target[TARGETS] = {{"InputSystem:update", g->update}, {"GUIMaster:update", g->gui_update}, {"MainFlowManager:update", g->flow_update}};
 
     /* 1. try the write methods on data, using 8 bytes of padding the game does not use */
-    uint64_t v, mark = 0x314b4f4f48324552ull, cnt = base + COUNT_AT, zero = 0;
+    uint64_t v, mark = 0x314b4f4f48324552ull, cnt = base + g->tdb + SLOT_IN_TDB, zero = 0;
     uint32_t works = 0;
     if (!rd64(pid, cnt, &v)) return end(2, "could not read the counter area. Nothing was modified.");
     if (v) return end(2, "the counter area is not free. Nothing was modified.");
@@ -85,7 +67,7 @@ int main(void) {
 
     int how = 0;
     for (int i = 0; i < TARGETS; i++) {
-        uint64_t fn = base + target[i].at, cave = base + CAVE_AT + 32ull * i, during = 0, s1 = 0, after = 0;
+        uint64_t fn = base + target[i].at, cave = base + g->bridge + 32ull * i, during = 0, s1 = 0, after = 0;
         uint8_t in[ENTRY], code[CAVE], old[ENTRY], room[CAVE];
         if (!hook_build(fn, cave, cnt, in, code)) return end(2, "could not build the jump.");
         int pf = plat_protection(pid, fn), pc = plat_protection(pid, cave), e = -1;

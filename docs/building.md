@@ -51,12 +51,6 @@ make
 
 ## Supporting another build of the game
 
-The fixed addresses are in:
-
-- `payload/game_version.h`: type database, counts, free space, `InputSystem:update`
-- `payload/loader.c`: space used by the hook trampolines
-- `payload/hook_probe.c`: functions used by the hook test
-- `ingame/game.c`: engine functions and globals, invocation wrappers
-- `ingame/hook.c`: application object and frame stage table
+The fixed addresses are in `core/builds.h`, one entry per build. The loader recognises the running build and the core uses the same entry. To support another one, add an entry, and add it to `BUILDS_TEXT` in `payload/game_version.h`.
 
 Never bypass the build check: a wrong address will crash the game.

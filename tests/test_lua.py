@@ -15,6 +15,11 @@ assert(os.date('*t', 0).year == 1970) log.info('test mod')
         r=subprocess.run([H+"/../re2lua_pc"],env={**os.environ,"MODE":m,"OUT":d},capture_output=True,text=True)
         g=r.returncode==rc and txt in r.stdout; ok&=g; print("OK " if g else "FAIL","lua:",m)
         if not g or (real and m=="ok"): print(r.returncode,r.stdout,r.stderr)
+    if not real:
+        for m,rc,txt in (("ok",5,"build with 80240 types"),("other",1,"this version of RE2 is not supported"),("dirty",1,"already loaded")):
+            r=subprocess.run([H+"/../re2lua_pc"],env={**os.environ,"MODE":m,"OUT":d,"BUILD":"1"},capture_output=True,text=True)
+            g=r.returncode==rc and txt in r.stdout; ok&=g; print("OK " if g else "FAIL","lua: second build,",m)
+            if not g: print(r.returncode,r.stdout,r.stderr)
     for m,src,txt in (("old mod",'st.MOD_VERSION = "1.6.0"\n',"the one installed is 1.6.0"),("unknown mod","local x\n","the one installed is unknown"),("no main",None,"re2coop_main.lua is missing")):
         os.remove(mod) if src is None else open(mod,'w').write(src)
         if src is None: open(d+'/mod/re2coop_check.lua','w').write("local x\n")

@@ -34,5 +34,6 @@ typedef struct {
     volatile uint64_t heap_used, heap_peak;
     volatile uint64_t cyc_sum[2], cyc_max[2], cyc_n[2];   /* [0] in the menu, [1] in game */
     volatile uint64_t load_cyc, frame_cyc;
+    uint32_t build;                             /* which entry of BUILDS is running */
 } Arena;
 #endif

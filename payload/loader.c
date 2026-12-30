@@ -37,6 +37,7 @@ static int end(int r, const char *msg) {
     return r;
 }
 static int pid;
+static const GameBuild *B;                               /* the build that is running */
 static uint64_t base, slot;
 static bool put(uint64_t a, const void *d, size_t n) {
     for (size_t i = 0; i < n; ) {
@@ -58,22 +59,27 @@ static bool answer(uint64_t from, uint64_t *v) {
     return false;
 }
 /* ---- hooks: the game requests them in a table, they are written into its code here */
-/* 48 bytes each: far jump + start of the original. Code ends at 0x5a1805c, the area at 0x5a1c000 */
-enum { CAVE_A = 0x5a18060, NA = (0x5a18400 - 0x5a18060) / 48, CAVE_B = 0x5a18500, NB = (0x5a1c000 - 0x5a18500) / 48 };
-static uint64_t hook_cave(uint32_t i) { return i < NA ? base + CAVE_A + 48ull * i : i - NA < NB ? base + CAVE_B + 48ull * (i - NA) : 0; }
+/* Each one takes a far jump (13 bytes) + the start of the original, one after another: there is little free space. */
+enum { FAR_JUMP = 13, HOOK_ROOM = FAR_JUMP + 32 };
+static uint32_t cave_n, cave_used, cave_all;             /* range in use, bytes taken from it and in total */
+static uint64_t hook_cave(void) {                        /* always asks for the most a hook can take */
+    for (; cave_n < 2; cave_n++, cave_used = 0) if (B->hooks[cave_n][0] + cave_used + HOOK_ROOM <= B->hooks[cave_n][1]) return base + B->hooks[cave_n][0] + cave_used;
+    return 0;
+}
 static struct { uint64_t fn; uint8_t old[8]; } done[MAX_HOOKS];
 static uint32_t ndone, nseen, nrej;
 static bool install(uint64_t mem, uint32_t i, const HookSlot *h) {
-    uint64_t cave = hook_cave(ndone), tramp = cave + 16, at = mem + A_HOOKS + i * sizeof(HookSlot);
-    uint8_t code[32], c[48];
-    memset(c, 0xCC, sizeof c);
-    if (!cave || h->fn < base || h->fn >= base + 0x5a18000 || (h->fn & 7) || h->fn == base + UPDATE_AT) return false;
-    if (!plat_peek(pid, h->fn, code, sizeof code) || !steal(code, h->fn, tramp, c + 16, 32)) return false;
+    uint64_t cave = hook_cave(), tramp = cave + FAR_JUMP, at = mem + A_HOOKS + i * sizeof(HookSlot);
+    uint8_t code[32], c[HOOK_ROOM];
+    int n;
+    if (!cave || h->fn < base || h->fn >= base + B->code_end || (h->fn & 7) || h->fn == base + B->update) return false;
+    if (!plat_peek(pid, h->fn, code, sizeof code) || !(n = steal(code, h->fn, tramp, c + FAR_JUMP, 32))) return false;
     c[0] = 0x49; c[1] = 0xBB; memcpy(c + 2, &at, 8);     /* movabs r11, slot; jmp [r11] */
     c[10] = 0x41; c[11] = 0xFF; c[12] = 0x23;
     uint8_t in[8]; memcpy(in, code, 8);
     in[0] = 0xE9;
-    if (!put32(in + 1, h->fn + 5, cave) || !put(cave, c, sizeof c) || !put(at + 8, &tramp, 8)) return false;
+    if (!put32(in + 1, h->fn + 5, cave) || !put(cave, c, (size_t)(FAR_JUMP + n)) || !put(at + 8, &tramp, 8)) return false;
+    cave_used += (uint32_t)(FAR_JUMP + n); cave_all += (uint32_t)(FAR_JUMP + n);
     done[ndone].fn = h->fn; memcpy(done[ndone].old, code, 8); ndone++;
     if (!plat_write(3, pid, h->fn, in, 8)) return true;
     plat_write(3, pid, h->fn, code, 8); ndone--;
@@ -96,7 +102,7 @@ static bool detach(uint64_t mem) {
     for (uint32_t i = 0; i < ndone; i++) ok = !plat_write(3, pid, done[i].fn, done[i].old, 8) && ok;
     if (ndone) usleep(200000);
     ok = (!mem || set(mem | 8)) && ok;
-    ok = !plat_write(3, pid, base + UPDATE_AT, UPDATE_HEAD, 8) && ok;
+    ok = !plat_write(3, pid, base + B->update, UPDATE_HEAD, 8) && ok;
     usleep(300000);
     return ok;
 }
@@ -121,7 +127,7 @@ static void crash_report(uint64_t mem, Arena *h) {
         for (int i = 0; i < 15 && k >= 19; i++) where(mem, h->fault_ctx[k - 19 + i], R[i]);
         for (int i = 0; i < 48; i++) {
             uint64_t v = h->fault_stack[i]; char n[16]; snprintf(n, sizeof n, "stack+%x", i * 8);
-            if ((v >= base && v < base + 0x5a1c000) || (v >= mem + A_IMAGE && v < mem + A_HOOKS)) where(mem, v, n);
+            if ((v >= base && v < base + B->rodata) || (v >= mem + A_IMAGE && v < mem + A_HOOKS)) where(mem, v, n);
         }
     } else for (int i = 0; i < 48; i += 4) say("  %016llx %016llx %016llx %016llx", (unsigned long long)h->fault_ctx[i], (unsigned long long)h->fault_ctx[i + 1], (unsigned long long)h->fault_ctx[i + 2], (unsigned long long)h->fault_ctx[i + 3]);
     uint32_t one = 1; put(mem + offsetof(Arena, fault_ack), &one, 4);
@@ -185,10 +191,13 @@ static const char *no_game(const Proc *ps, int n, char *msg, size_t size) {
     const char *other = NULL;
     for (int i = 0; i < n; i++) {
         if (!strcmp(ps[i].title, "PPSA04288")) {
-            uint64_t b = plat_mapbase(ps[i].pid); uint32_t h[5] = {0};
-            bool r = b && plat_read(ps[i].pid, b + TDB_AT, h, sizeof h);
-            say("  RE2 is open, base 0x%llx, read %s: %08x %u %u %u %u", (unsigned long long)b, r ? "yes" : "NO", h[0], h[1], h[2], h[3], h[4]);
-            return r ? "this version of RE2 is not supported (it needs the one with 80165 types). Nothing was modified."
+            uint64_t b = plat_mapbase(ps[i].pid); bool r = false;
+            for (int k = 0; k < NBUILDS; k++) {
+                uint32_t h[5] = {0}; bool ok = b && plat_read(ps[i].pid, b + BUILDS[k].tdb, h, sizeof h);
+                say("  RE2 is open, base 0x%llx, read %s: %08x %u %u %u %u", (unsigned long long)b, ok ? "yes" : "NO", h[0], h[1], h[2], h[3], h[4]);
+                r |= ok;
+            }
+            return r ? "this version of RE2 is not supported (it needs the one with " BUILDS_TEXT "). Nothing was modified."
                      : "RE2 is open but its memory could not be read. Nothing was modified.";
         }
         if (!strncmp(ps[i].title, "PPSA", 4) || !strncmp(ps[i].title, "CUSA", 4)) other = ps[i].title;
@@ -274,23 +283,23 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re2lua 22: starting. Stay in the menu until the next message.");
+    plat_notify("re2lua 23: starting. Stay in the menu until the next message.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re2lua.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2lua 22, firmware 0x%08x", plat_firmware());
+    say("re2lua 23, firmware 0x%08x", plat_firmware());
 
     /* 1. checks: nothing is written before step 3 */
     Proc ps[16];
     int n = plat_games(ps, 16);
     for (int i = 0; i < n && !pid; i++) {
         uint64_t b = plat_mapbase(ps[i].pid);
-        if (b && same_game(ps[i].pid, b)) { pid = ps[i].pid; base = b; }
+        if (b && (B = game_build(ps[i].pid, b))) { pid = ps[i].pid; base = b; }
     }
     if (!pid) return end(1, no_game(ps, n, msg, sizeof msg));
-    say("RE2 pid %d, base 0x%llx", pid, (unsigned long long)base);
-    slot = base + SLOT_AT;
-    uint64_t v = 0, fn = base + UPDATE_AT, cave = base + CAVE_AT;
+    say("RE2 pid %d, base 0x%llx, build with %u types", pid, (unsigned long long)base, B->types);
+    slot = base + B->tdb + SLOT_IN_TDB;
+    uint64_t v = 0, fn = base + B->update, cave = base + B->bridge;
     uint8_t head[8];
     if (!rd64(pid, slot, &v) || v) return end(1, "the core is already loaded. Close RE2, open it again and retry.");
     if (!plat_peek(pid, fn, head, 8) || memcmp(head, UPDATE_HEAD, 8)) return end(1, "the function is not as expected. Restart the console before retrying.");
@@ -305,7 +314,7 @@ int main(void) {
     if (bad) { snprintf(msg, sizeof msg, "missing '%s' in the game. Nothing was modified.", bad); return end(1, msg); }
     static const uint32_t sizes[] = {64u << 20, 40u << 20, 16u << 20};
     static uint8_t br[1024];
-    if (bl > sizeof br || (cave & 4095) + bl > 4096) return end(1, "unexpected sizes.");
+    if (bl > sizeof br || bl > BRIDGE_ROOM || (cave & 4095) + bl > 4096) return end(1, "unexpected sizes.");
     memcpy(br, bridge, bl);
     int32_t back = (int32_t)(fn + 8 - (cave + bl)), jmp = (int32_t)(cave - (fn + 5));
     memcpy(br + (bridge_back - bridge), &back, 4);
@@ -353,7 +362,7 @@ int main(void) {
     a->magic = A_MAGIC;
     a->entry = image_place(core_so, m + A_IMAGE, mem + A_IMAGE, pid);
     a->stack_top = mem + A_STACK_END - 64;
-    a->size = size; a->tdb = base + TDB_AT; a->tdb_avail = TDB_END - TDB_AT; a->tsc_hz = hz; a->base = base;
+    a->size = size; a->tdb = base + B->tdb; a->tdb_avail = B->tdb_end - B->tdb; a->build = (uint32_t)(B - BUILDS); a->tsc_hz = hz; a->base = base;
     a->f_sigaction = plat_sym(pid, "sigaction"); a->f_usleep = plat_sym(pid, "usleep");
     if (!a->f_usleep) a->f_usleep = plat_sym(pid, "sceKernelUsleep");
 #ifdef NO_BLACK_BOX
@@ -389,7 +398,7 @@ int main(void) {
         seen = drain(mem, seen, h.log_len);
         if (h.out_state == 1) save_file(mem, &h);
         if (h.fault) { crash_report(mem, &h); return end(8, "the game crashed. Details are in re2lua.txt."); }
-        if (!told && h.state == S_RUN && h.hooks && nseen == h.hooks) { told = 1; say("  hooks: %u installed, %u skipped", ndone, nrej); }
+        if (!told && h.state == S_RUN && h.hooks && nseen == h.hooks) { told = 1; say("  hooks: %u installed, %u skipped, %u bytes", ndone, nrej, cave_all); }
         still = h.frames == last ? still + 1 : 0;
         last = h.frames;
         if (h.state == S_FAIL) break;

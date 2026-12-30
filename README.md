@@ -89,11 +89,18 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | | |
 |---|---|
 | **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
-| **Game** | Resident Evil 2, PS5 version, `PPSA04288`, in the exact supported build (see below) |
+| **Game** | Resident Evil 2, PS5 version, `PPSA04288`, in one of the two supported builds (see below) |
 | **Mod** | [Local Couch Co-op](https://www.nexusmods.com/residentevil22019/mods/2938) **1.6.1** |
 | **Controllers** | Two, each signed in to a different user (a guest is fine) |
 
-The runtime uses fixed addresses, so it only works with one build of the game: the one whose type database has **80165 types**. It checks this before writing anything, and on any other build it exits without touching the game. The later build with 80240 types is not supported.
+The runtime uses fixed addresses, so it only works with known builds of the game. They are told apart by the number of types in their type database:
+
+| Build | State |
+|---|---|
+| **80165 types** | Works on console. Every result under [Status](#status) comes from this one |
+| **80240 types** (version 01.000.003) | Included since version 23, not yet confirmed on console. The same addresses worked for a contributor on firmware 14.40 ([issue 1](../../issues/1)). Releases up to 0.9.1 do not support it |
+
+It checks the build before writing anything, and on any other it exits without touching the game.
 
 ## Getting started
 
@@ -144,7 +151,7 @@ Every run writes a log to `/data/re2core/re2lua.txt`. Start there.
 |---|---|
 | *supported version of RE2 not found* | Release 0.9 and earlier. The game is not running, or it is a different build |
 | *RE2 is not open* | Open the game, wait for the main menu and send the payload again |
-| *this version of RE2 is not supported* | The installed build is not the one with 80165 types |
+| *this version of RE2 is not supported* | The installed build is not one of the [supported ones](#requirements) |
 | *the open game (...) is not the supported RE2* | Another game is open, or it is an RE2 release with a different ID |
 | *this needs version 1.6.1 of the co-op mod* | Download that version from the mod's page and copy its two files again |
 | *mod missing from /data/re2core/mod* | Copy the two `.lua` files from step 2 |
@@ -167,6 +174,7 @@ Every run writes a log to `/data/re2core/re2lua.txt`. Start there.
 
 ## Credits
 
+- **glvckoma**, for the addresses of the build with 80240 types and the packed hooks
 - **Shopcreeper01**, author of [Local Couch Co-op](https://www.nexusmods.com/residentevil22019/mods/2938), the mod this runtime was written to run
 - **praydog** and contributors, for [REFramework](https://github.com/praydog/REFramework), whose API and data structures this follows
 - **John Törnblom** and contributors, for [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)
