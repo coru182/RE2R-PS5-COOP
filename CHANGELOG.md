@@ -2,13 +2,18 @@
 
 Numbers match the version `re2lua.elf` shows when it starts.
 
+## 24
+
+- Player 2's shots kick and shake their own view the way player 1's do, with the values of each weapon. Until now the view did not move at all. Not yet confirmed on console.
+
 ## 23
 
 Test release 0.9.2-beta.
 
 - One `re2lua.elf` for two builds of the game: 80165 types, and 80240 types (version 01.000.003). It picks the addresses after recognising the build. `re2hook` and `re2dump` do the same. Addresses contributed by glvckoma in issue 1.
 - Hooks take about half the free code space, since the newer build has less of it.
-- Not yet run on console.
+- Confirmed on console with the 80165 build. The 80240 build is not confirmed yet.
+- Tested on console: player 2's flamethrower and both rocket launchers, and all the characters in the menu.
 
 ## 22
 
@@ -49,7 +54,7 @@ Released as 0.9. Player 2's items and ammo confirmed on console after saving, cl
 
 ## 15
 
-- Player 2's grenade launcher follows their own aim instead of player 1's camera. Confirmed on console. The rocket launcher and flamethrower get the same fix, not yet tested on console.
+- Player 2's grenade launcher follows their own aim instead of player 1's camera. Confirmed on console. The rocket launcher and flamethrower get the same fix, confirmed later with version 23.
 
 ## 14
 

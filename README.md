@@ -70,14 +70,15 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Spawning player 2, split screen, cameras | Works on console |
 | Moving, aiming, shooting, reloading | Works on console |
 | Playing as HUNK or Claire | Works on console |
-| Player 2 as any other character | Untested |
+| Player 2 as any other character | All the characters in the menu were tried on console and seem to work. Less tested than HUNK and Claire |
 | Player 2 pushing or bursting doors open | Works on console since version 18 |
 | Door and item icons for player 2 | Work on console since version 20, with the game's own look and animations |
 | Player 2's camera near walls | Works on console since version 17 |
 | Co-op menu and on-screen messages | Works on console |
 | Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
 | Player 2's grenade launcher | Works on console since version 15 |
-| Player 2's rocket launcher and flamethrower | Same fix as the grenade launcher, not yet tested on console |
+| Player 2's flamethrower and both rocket launchers | Work on console |
+| Player 2's recoil | Same camera kick and shake as player 1 since version 24, not yet confirmed on console |
 | Player 2's inventory after saving and reloading | Works on console: items and ammo are kept, also after closing and reopening the game |
 | Top/bottom split, Shared Screen | Untested |
 | AI Companion, Biohazard Babysitting | Untested |

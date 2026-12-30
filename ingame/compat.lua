@@ -501,6 +501,140 @@ local kx, ky = D.ps5_icon_k()
         D.ps5_icons(vp, kx, ky, hp, hunk_is_aiming(), { build = fi_build, elements = fi_elements, state = sc_state, vis = sc_vis })
         do return end
         local used = 0]] },
+    -- Player 2's shots gave their own view no recoil: the mod only keeps them from moving player 1's camera.
+    -- Do for camera 2 what the game does for player 1's (PlayerCameraController.updateRecoil and syncRecoil,
+    -- MainCameraController.updateCameraShake), with the values of the weapon that fired.
+    { "-- Player 2's shots shake / kick the shared camera", [[
+;(function()
+    local K, S = nil, {}                       -- the kick in progress, the shakes in progress
+    local oy, op = 0, 0                        -- how much of it is in p2c.yaw and p2c.pitch right now
+    local n = { p1 = 0, p2 = 0, shake = 0, bad = 0 }
+    local OFF = {}
+    local function bad(what, err)
+        n.bad = n.bad + 1
+        if n.bad <= 5 then log.info("[ps5] recoil 2, " .. what .. ": " .. tostring(err)) end
+    end
+    local function curve(c, t) return c and c:call("evaluate", t) or 0 end
+    local function off(name)                   -- where a field of the shake is, from the start of the object
+        if OFF[name] == nil then OFF[name] = sdk.find_type_definition("app.ropeway.camera.CameraShakeTimer"):get_field(name):get_offset_from_base() end
+        return OFF[name]
+    end
+    local AXES = { "TranslationXRange", "TranslationYRange", "TranslationZRange", "RotationXRange", "RotationYRange", "RotationZRange" }
+    local function period(s) return math.max(1, math.floor(s.from + math.random() * s.size)) end
+    local function add_shake(o)
+        if safe(function() return o:get_type_definition():get_full_name() end) ~= "app.ropeway.camera.CameraShakeTimer" then return end
+        local opt = sdk.get_managed_singleton("app.ropeway.OptionManager")
+        if opt and (safe(function() return opt:call("getOptionData", 12) end) or 0) ~= 0 then return end   -- "camera shake" option
+        local life = o:get_field("LifeTime")
+        if not life or life <= 0 or o:get_field("UseDistanceAttenuation") or o:get_field("UseAngleAttenuation") then return end
+        local s = { t = 0, life = life, fade = o:get_field("UseLifeAttenuation"), from = o:read_dword(off("Period")), size = o:read_dword(off("Period") + 4), v = {} }
+        local c = o:get_field("HasCurveData") and o:get_field("LifeCurve")
+        if c then s.curve = c:add_ref(); s.last = c:call("get_MaxTime") or 1 end
+        for i, a in ipairs(AXES) do
+            local lo, size = o:read_float(off(a)), o:read_float(off(a) + 4)
+            local to = lo + math.random() * size
+            s.v[i] = { lo = lo, size = size, to = to, amp = to / 2, mid = to / 2, up = to > 0, t = 0, p = period(s), now = 0 }
+        end
+        if #S >= 8 then table.remove(S, 1) end
+        S[#S + 1] = s
+        if n.shake < 6 then
+            n.shake = n.shake + 1
+            log.info(string.format("[ps5] shake 2: %.0f frames, period %d+%d, up to %.4f %.4f %.4f m, %.4f %.4f %.4f rad", life, s.from, s.size, s.v[1].lo + s.v[1].size, s.v[2].lo + s.v[2].size,
+                s.v[3].lo + s.v[3].size, s.v[4].lo + s.v[4].size, s.v[5].lo + s.v[5].size, s.v[6].lo + s.v[6].size))
+        end
+    end
+    -- a shot reached the camera
+    function st.ps5_kick(what, args)
+        if what ~= "entryCameraRecoil" and what ~= "entryRecoil" and what ~= "entryCameraShake" then return end
+        local ok, err = pcall(function()
+            local two = st.hunk ~= nil and is_hunk_owner((current_owner()))
+            if what == "entryCameraShake" then
+                if two and p2c.active then add_shake(sdk.to_managed_object(args[3])) end
+                return
+            end
+            if not two and n.p1 >= 12 then return end
+            local o = sdk.to_managed_object(args[3])
+            local k = { yaw = o:get_field("Yaw"), pitch = o:get_field("Pitch"), len = o:get_field("CurveTime"), input = o:get_field("InputTime"), t = 0 }
+            local who = two and "p2" or "p1"
+            if n[who] < 12 then
+                n[who] = n[who] + 1
+                local c = o:get_field("Curve")
+                log.info(string.format("[ps5] recoil %s: yaw %.4f, pitch %.4f, %.2f s, stick after %.2f s, curve %.2f %.2f %.2f %.2f %.2f", two and "2" or "1", k.yaw, k.pitch, k.len, k.input,
+                    curve(c, 0), curve(c, 0.25), curve(c, 0.5), curve(c, 0.75), curve(c, 1)))
+            end
+            if two and p2c.active and k.len > 0 then
+                k.curve = o:get_field("Curve"):add_ref()
+                K, oy, op = k, 0, 0            -- what is left of the previous kick stays in the view, as in the game
+            end
+        end)
+        if not ok then bad(what, err) end
+    end
+    -- before the stick moves the view: take the kick out
+    function st.ps5_kick_out()
+        p2c.yaw, p2c.pitch = p2c.yaw - oy, p2c.pitch - op
+        oy, op = 0, 0
+    end
+    -- after: advance it and put it back
+    function st.ps5_kick_in(dt, push)
+        local k = K
+        if k then
+            local ok, err = pcall(function()
+                local turned = push > 0.3 and k.t >= k.input   -- the player took over: the view stays where it is
+                if not turned then k.t = math.min(k.len, k.t + dt) end
+                local v = curve(k.curve, k.t / k.len)
+                oy = -v * k.yaw
+                op = math.max(-1.0, math.min(0.9, p2c.pitch + v * k.pitch)) - p2c.pitch
+                p2c.yaw, p2c.pitch = p2c.yaw + oy, p2c.pitch + op
+                if turned or k.t >= k.len then K, oy, op = nil, 0, 0 end
+            end)
+            if not ok then K, oy, op = nil, 0, 0; bad("kick", err) end
+        end
+        if #S == 0 then p2c.ps5_shake = nil return end
+        local ok, err = pcall(function()
+            local sum, f = { 0, 0, 0, 0, 0, 0 }, dt * 60
+            for i = #S, 1, -1 do
+                local s = S[i]
+                s.t = s.t + f
+                if s.t >= s.life then table.remove(S, i) else
+                    local rate = 1
+                    if s.fade then rate = s.curve and curve(s.curve, s.t / s.life * s.last) or 1 - s.t / s.life end
+                    for a, w in ipairs(s.v) do
+                        w.t = w.t + f
+                        while w.t >= w.p do
+                            w.t, w.p = w.t - w.p, period(s)
+                            local old = w.to
+                            w.to = w.up and w.lo + math.random() * (old - w.lo) or old + math.random() * (w.lo + w.size - old)
+                            w.amp, w.up = (old - w.to) / 2, not w.up
+                            w.mid = old - w.amp
+                        end
+                        sum[a] = sum[a] + (w.mid + w.amp * math.cos(math.pi * w.t / w.p)) * rate
+                    end
+                end
+            end
+            p2c.ps5_shake = sum
+        end)
+        if not ok then S, p2c.ps5_shake = {}, nil; bad("shake", err) end
+    end
+    -- the shake only moves the picture, not where player 2 aims
+    function st.ps5_shaken()
+        local s = p2c.ps5_shake
+        if s == nil then return p2c.pos, p2c.rot end
+        local m = p2c.rot * Vector3f.new(s[1], s[2], s[3])
+        local function turn(a, x, y, z) local h = math.sin(a / 2) return Quaternion.new(math.cos(a / 2), x * h, y * h, z * h) end
+        return Vector3f.new(p2c.pos.x + m.x, p2c.pos.y + m.y, p2c.pos.z + m.z), p2c.rot * turn(s[5], 0, 1, 0) * turn(s[4], 1, 0, 0) * turn(s[6], 0, 0, 1)
+    end
+end)()
+-- Player 2's shots shake / kick the shared camera]] },
+    { 'if st.hunk ~= nil and is_hunk_owner((current_owner())) then\n                        skipped = true', [[
+st.ps5_kick(spec[2], args)
+                    if st.hunk ~= nil and is_hunk_owner((current_owner())) then
+                        skipped = true]] },
+    { 'local function update_p2cam(dt)', 'local function update_p2cam(dt)\n    st.ps5_kick_out()' },
+    { 'p2c.yaw = st.ride_yaw(p2c.yaw, aiming, "p2c") end', 'p2c.yaw = st.ride_yaw(p2c.yaw, aiming, "p2c") end\n    st.ps5_kick_in(dt, push)\n    --' },
+    { 'local lp = inv * Vector3f.new(p2c.pos.x - pp.x, p2c.pos.y - pp.y, p2c.pos.z - pp.z)', [[
+local ps5_pos, ps5_rot = st.ps5_shaken()
+        local lp = inv * Vector3f.new(ps5_pos.x - pp.x, ps5_pos.y - pp.y, ps5_pos.z - pp.z)]] },
+    { 'inv * p2c.rot', 'inv * ps5_rot' },
     -- PS5 only: before firing, the game also asks whether the adaptive trigger of the active pad
     -- (player 1's) reached its firing point. For HUNK his own trigger is enough. Also keep his weapon
     -- from changing the trigger resistance on player 1's controller.
