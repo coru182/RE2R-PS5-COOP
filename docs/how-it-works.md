@@ -78,7 +78,9 @@ There is no ImGui on PS5. `ingame/draw.lua` turns each rectangle, circle and pie
 ## 7. Controllers and triggers
 
 - The Create button is reserved by the system, so the touchpad click is reported as *Back*.
-- The PS5 version adds a step PC does not have. Before firing, the game asks whether the adaptive trigger reached its firing point, and it always asks about player 1's controller. `ingame/compat.lua` answers that question for player 2 and keeps their weapon from changing player 1's trigger resistance.
+- **Triggers.** The PS5 version adds a step PC does not have. Before firing, the game asks whether the adaptive trigger reached its firing point, and it always asks about player 1's controller. While the game's trigger code runs for player 2, `ingame/compat.lua` points it at player 2's controller and at the rounds in player 2's weapon.
+- **Vibration.** The mod keeps player 2's shots and hits away from player 1's controller. Those requests now play on player 2's, with the game's own priorities and durations. Fine vibration is different: the game sends one signal to every controller, so while only one player causes it, it is silenced on the other one (`DualSenseDevice.set_VibrationWaveIndex`).
+- **Light bar.** The game shows player 1's health on every controller. Player 2's gets the colour of their own.
 
 ## 8. Compatibility fixes
 
@@ -89,6 +91,8 @@ There is no ImGui on PS5. `ingame/draw.lua` turns each rectangle, circle and pie
 - **Camera.** Player 2's camera starts from the body and casts a fan of rays, first towards the shoulder and then backwards, so it stops before a wall instead of crossing it.
 - **Doors.** The opening speed is added every frame on PS5, so a value that is fine on PC opens a door instantly. Player 2 gets the game's own burst when running and the normal starting speed when walking, with a minimum speed until the door is fully open.
 - **Icons.** The game only draws interaction icons for player 1. Player 2 gets copies of the same GUI, driven through the same states: `FADE_IN`, `OtoB` (marker to button), `BtoO` (button to marker) and `FADE_OUT`. Door icons use the position the game itself computes for the handle. The game also reacts to player 2 being near a door and shows that icon to player 1, so those are hidden while player 1 is far away.
+- **Recoil.** Player 2's shots are kept from kicking player 1's camera, which left player 2's view still. The kick and the shake the game asks for are now applied to player 2's camera.
+- **Weapon cross.** In split screen, player 2's weapon cross and inventory grid are both centred in their half, so one covered the other. The game keeps its own cross to the left of the items while the inventory is open, and marks the directions with the states `REGISTER`, `FOCUS` and `DECIDE`; player 2's copy does the same. Panels with `ResolutionAdjust` on apply the scale of their view twice, so it is off while the copy sits there.
 
 The file also sets the defaults for the first run. Its fixes are applied to the script in memory; the mod's files are never changed.
 
