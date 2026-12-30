@@ -2,9 +2,18 @@
 
 Numbers match the version `re2lua.elf` shows when it starts.
 
+## 25
+
+Player 2's DualSense does what player 1's does. Not yet confirmed on console.
+
+- Adaptive triggers: the game's own code for the weapon in hand now runs for player 2 too, on player 2's controller and with the rounds in player 2's weapon. It used to be skipped.
+- Vibration: what the mod keeps away from player 1's controller (player 2's shots, reloads, hits and falls) now plays on player 2's.
+- Fine vibration: the game sends one signal to every controller. While only one player causes it, only that player feels it.
+- Light bar: shows player 2's health instead of player 1's.
+
 ## 24
 
-- Player 2's shots kick and shake their own view the way player 1's do, with the values of each weapon. Until now the view did not move at all. Not yet confirmed on console.
+- Player 2's shots kick and shake their own view the way player 1's do, with the values of each weapon. Until now the view did not move at all. Confirmed on console.
 
 ## 23
 

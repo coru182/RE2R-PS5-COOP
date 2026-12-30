@@ -635,33 +635,292 @@ st.ps5_kick(spec[2], args)
 local ps5_pos, ps5_rot = st.ps5_shaken()
         local lp = inv * Vector3f.new(ps5_pos.x - pp.x, ps5_pos.y - pp.y, ps5_pos.z - pp.z)]] },
     { 'inv * p2c.rot', 'inv * ps5_rot' },
-    -- PS5 only: before firing, the game also asks whether the adaptive trigger of the active pad
-    -- (player 1's) reached its firing point. For HUNK his own trigger is enough. Also keep his weapon
-    -- from changing the trigger resistance on player 1's controller.
+    -- PS5 only: the DualSense of player 2. The game drives one controller: the resistance of the triggers,
+    -- the motors and the light bar all follow player 1. st.ps5_pad does the same for the second one.
     { "-- Keep the second pad from becoming P1's \"active user\" device.", [[
 ;(function()
-    local td = sdk.find_type_definition("hikako.AdaptiveTriggerManager")
-    local m = td and td:get_method("IsRightAnalogAttacked")
-    if m then
-        sdk.hook(m, function()
-            if st.hunk ~= nil and is_hunk_owner((current_owner())) then
-                st.HS().fire = true
-                return sdk.PreHookResult.SKIP_ORIGINAL
-            end
+    local K = { depth = 0, list = {}, on = false, said = {}, own = {}, stat = { trig = 0, vib = 0, fine1 = 0, fine2 = 0, stuck = 0 } }
+    st.ps5_pad = K
+    K.SILENT = 3    -- the game plays its fine vibration on wave 0 of 4; the others carry nothing
+    K.HOLD = 0.5    -- seconds the fine vibration stays with the player who caused it
+    local function say_once(k, t) if not K.said[k] then K.said[k] = true; log.info("[ps5] " .. t) end end
+    local function bad(what, err) say_once("bad" .. what, what .. " of player 2 failed: " .. tostring(err)) end
+    local function single(n) return sdk.get_managed_singleton(n) end
+    local function same(o, addr) return o ~= nil and sdk.to_int64(addr) & 0xFFFFFFFFFFFF == o:get_address() & 0xFFFFFFFFFFFF end
+    -- player 2's controller, and whether it is a DualSense
+    function K.dev()
+        local s = st.p2_src
+        if st.hunk == nil or s == nil or s.kind ~= "game" or type(s.dev) ~= "userdata" or st.ai_partner() then return nil, false end
+        local a = s.dev:get_address()
+        if K.addr ~= a then
+            local td = s.dev:get_type_definition()
+            K.addr, K.ds = a, td ~= nil and td:is_a("via.hid.DualSenseDevice")
+            log.info("[ps5] controller 2: " .. (td and td:get_full_name() or "?"))
+        end
+        return s.dev, K.ds
+    end
+
+    -- Triggers. The game's own code for the weapon in hand runs for player 2 too, on player 2's controller:
+    -- the device it writes to is changed while it runs, and put back.
+    local TM = "hikako.AdaptiveTriggerManager"
+    local function enter()
+        local dev, ds = K.dev()
+        if not ds then return false end
+        if K.depth == 0 then
+            local m = single(TM)
+            if m == nil then return false end
+            K.mgr, K.real = m, m:call("get_TargetDevice")
+            m:call("set_TargetDevice", dev)
+            K.thread, K.since = thread.get_id(), st.frame
+        end
+        K.depth = K.depth + 1
+        return true
+    end
+    local function leave()
+        if K.depth == 0 then return end
+        K.depth = K.depth - 1
+        if K.depth == 0 then K.mgr:call("set_TargetDevice", K.real); K.mgr, K.real, K.thread = nil, nil, nil end
+    end
+    local function busy() return K.depth > 0 and K.thread == thread.get_id() end
+    local function his(addr)
+        if st.hunk == nil then return false end
+        local h = st.hunk:get_address()
+        if K.own_of ~= h then K.own_of, K.own = h, {} end
+        local r = K.own[addr]
+        if r == nil then
+            local go = safe(function() return sdk.to_managed_object(addr):call("get_GameObject") end)
+            if go == nil then return is_hunk_owner(st.owners[addr]) end
+            r = go:get_address() == h
+            K.own[addr] = r
+        end
+        return r
+    end
+    local function hook(tn, mn, pre, post)
+        local td = sdk.find_type_definition(tn)
+        local m = td and td:get_method(mn)
+        if m then sdk.hook(m, pre, post) else log.info("[ps5] missing: " .. tn .. "." .. mn) end
+    end
+    for _, n in ipairs({ "update", "requestReset" }) do
+        hook("hikako.PlayerAdaptiveTriggerController", n, function(args)
+            if not his(sdk.to_int64(args[2])) then return end
+            local ok, on = pcall(enter)
+            if not ok then bad("trigger", on) end
+            if not (ok and on) then return sdk.PreHookResult.SKIP_ORIGINAL end
+            st.HS().ps5_in = true
+            if n == "update" then K.stat.trig = K.stat.trig + 1; say_once("trig", "triggers 2: in use") end
         end, function(r)
             local hs = st.HS()
-            if hs.fire then hs.fire = nil; return sdk.to_ptr(1) end
+            if hs.ps5_in then hs.ps5_in = nil; leave() end
             return r
         end)
     end
-    td = sdk.find_type_definition("hikako.PlayerAdaptiveTriggerController")
-    m = td and td:get_method("update")
-    if m then
-        sdk.hook(m, function(args)
-            if st.hunk ~= nil and is_hunk_owner(st.owners[sdk.to_int64(args[2])]) then return sdk.PreHookResult.SKIP_ORIGINAL end
-        end, nil)
+    -- before firing, the game asks whether the trigger got past its resistance: player 2's own, or pulled all the way
+    hook(TM, "IsRightAnalogAttacked", function()
+        if busy() or st.hunk == nil or not is_hunk_owner((current_owner())) then return end
+        local hs = st.HS()
+        local ok, on = pcall(enter)
+        if ok and on then hs.ps5_in = true; return end
+        hs.fire = true
+        return sdk.PreHookResult.SKIP_ORIGINAL
+    end, function(r)
+        local hs = st.HS()
+        if hs.fire then hs.fire = nil; return sdk.to_ptr(1) end
+        if hs.ps5_in then
+            hs.ps5_in = nil
+            leave()
+            local dev = K.dev()
+            if sdk.to_int64(r) & 1 == 0 and dev and (safe(function() return dev:call("get_AnalogR") end) or 1) > 0.9 then return sdk.to_ptr(1) end
+        end
+        return r
+    end)
+    -- the rounds the trigger looks at: the ones in player 2's weapon
+    local function rounds()
+        local P = st.p2inv
+        local inv = P and P.hunk_inv()
+        local i = inv and P.main_index(inv)
+        local s = i and i >= 0 and P.slot_at(inv, i) or nil
+        if s == nil then return 0, false end
+        local n = s:call("get_Number") or 0
+        if st.infinite_ammo then return math.max(n, 1), true end
+        return n, s:call("get_Infinity") == true
     end
-    log.info("[ps5] triggers: ready")
+    for k, n in ipairs({ "getMainWeaponRemainingBullet", "isMainWeaponBulletInfinity" }) do
+        hook("app.ropeway.gamemastering.InventoryManager", n, function()
+            if not busy() then return end
+            local ok, a, b = pcall(rounds)
+            if not ok then bad("ammo", a); return end
+            st.HS().ps5_n = k == 1 and a or (b and 1 or 0)
+            return sdk.PreHookResult.SKIP_ORIGINAL
+        end, function(r)
+            local hs = st.HS()
+            local v = hs.ps5_n
+            if v then hs.ps5_n = nil; return sdk.to_ptr(v) end
+            return r
+        end)
+    end
+
+    -- Vibration, the motors. K.add takes what the mod keeps away from player 1's controller, K.tick plays it
+    -- the way VibrationManager.lateUpdate does: the request with the highest priority, until its time is up.
+    function K.add(args)
+        if st.p2_down or not K.dev() then return end
+        local vm = single("app.ropeway.VibrationManager")
+        if vm == nil or vm:call("get_isOptionSettingVibrationOff") == true then return end
+        -- (made for the motors, and left out by the game while the fine vibration is on)
+        if sdk.to_int64(args[6]) & 1 == 1 then
+            local om = single("app.ropeway.OptionManager")
+            if om and om:call("get_IsHDVibrationFeatureOn") == true then return end
+        end
+        local p = sdk.to_managed_object(args[3])
+        if p == nil or #K.list > 30 then return end
+        local e = { p = p:get_field("Priority") or 0, lo = p:get_field("LowMotorPower") or 0, hi = p:get_field("HighMotorPower") or 0, t = sdk.to_float(args[4]) or 0 }
+        K.list[#K.list + 1] = e
+        K.stat.vib = K.stat.vib + 1
+        if K.stat.vib <= 3 then log.info(string.format("[ps5] vibration 2: %.2f / %.2f for %.2f s", e.lo, e.hi, e.t)) end
+    end
+    -- something else that shakes next to player 2 (an explosion), and not because of player 1
+    function K.near(g)
+        if g == nil or g == 0 or (st.vib_p1_last and st.frame - st.vib_p1_last <= 45) then return false end
+        local p1 = p1_go()
+        if p1 == nil or same(p1, g) then return false end
+        return safe(function()
+            local a = sdk.to_managed_object(g):call("get_Transform"):call("get_Position")
+            return (a - st.hunk:call("get_Transform"):call("get_Position")):length() < 8
+        end) == true
+    end
+    -- the next requestAdd of this thread is player 2's
+    function K.expect() K.pass = thread.get_id() end
+    function K.expected() if K.pass and K.pass == thread.get_id() then K.pass = nil; return true end return false end
+    local function motors(dev, lo, hi)
+        pcall(dev.call, dev, "setMotorPower", 0, lo + 0.0)
+        pcall(dev.call, dev, "setMotorPower", 1, hi + 0.0)
+    end
+    local function play(dev, dt)
+        local top = nil
+        for _, e in ipairs(K.list) do if top == nil or e.p > top.p then top = e end end
+        for i = #K.list, 1, -1 do
+            local e = K.list[i]
+            e.t = e.t - dt
+            if e.t <= 0 then table.remove(K.list, i) end
+        end
+        if top then motors(dev, top.lo, top.hi); K.on = true
+        elseif K.on then motors(dev, 0, 0); K.on = false end
+    end
+
+    -- The fine vibration of the DualSense is one sound wave that the game sends to every controller. While only one
+    -- player is causing it, it goes only to that player.
+    function K.waves()
+        local now, a, b = os.clock(), K.t1, K.t2
+        a, b = a ~= nil and now - a < K.HOLD, b ~= nil and now - b < K.HOLD
+        return (b and not a) and K.SILENT or 0, (a and not b) and K.SILENT or 0
+    end
+    local function route()
+        local w1, w2 = K.waves()
+        local d1, d2, ds2 = st.p1_dev, K.dev()
+        if type(d1) == "userdata" then
+            local a = d1:get_address()
+            if K.addr1 ~= a then local td = d1:get_type_definition(); K.addr1, K.ds1 = a, td ~= nil and td:is_a("via.hid.DualSenseDevice") end
+            if K.ds1 then d1:call("set_VibrationWaveIndex", w1) end
+        end
+        if ds2 then d2:call("set_VibrationWaveIndex", w2) end
+        if w1 ~= 0 and not K.was1 then K.stat.fine2 = K.stat.fine2 + 1; say_once("fine2", "fine vibration: player 2 only") end
+        if w2 ~= 0 and not K.was2 then K.stat.fine1 = K.stat.fine1 + 1; say_once("fine1", "fine vibration: player 1 only") end
+        K.was1, K.was2 = w1 ~= 0, w2 ~= 0
+    end
+
+    -- Light bar: the game puts the colour of player 1's health on every controller. Player 2's gets the colour of
+    -- player 2's.
+    function K.vital()
+        local go, sm = st.hunk, single("app.ropeway.SurvivorManager")
+        local hp = go and comp(go, "app.ropeway.HitPointController")
+        if hp == nil or sm == nil then return nil end
+        if st.p2_down then return 2 end
+        if st.is_poisoned and st.is_poisoned(go) then return 3 end
+        local cur, max, max1 = hp:call("get_CurrentHitPoint"), hp:call("get_DefaultHitPoint"), sm:call("get_HitPointMax")
+        if cur == nil or max == nil or max <= 0 or max1 == nil then return nil end
+        return sm:call("getHitPointVital", math.ceil(cur / max * max1))
+    end
+    local function colour()
+        if K.col_at and st.frame - K.col_at < 15 and st.frame >= K.col_at then return K.col end
+        K.col_at, K.col = st.frame, nil
+        local v = K.vital()
+        if v == nil then return nil end
+        K.cols = K.cols or {}
+        if K.cols[v] == nil then
+            local is = single("app.ropeway.InputSystem")
+            local t = is and is:get_field("LightBarColorTable")
+            if t == nil or t:call("ContainsKey", v) ~= true then return nil end
+            K.cols[v] = t:call("get_Item", v)
+            log.info(string.format("[ps5] light 2: health %d, colour %08x", v, K.cols[v]:read_dword(0)))
+        end
+        K.col = K.cols[v]
+        return K.col
+    end
+    hook("app.ropeway.InputUnit", "updateLightBarColor", function(args)
+        if st.hunk == nil or not same(st.unit2, args[2]) then return end
+        local dev, ds = K.dev()
+        if not ds then return end
+        local ok, c = pcall(colour)
+        if not ok then bad("light", c); return end
+        if c == nil then return end
+        dev:call("set_LightBarColor", c)
+        return sdk.PreHookResult.SKIP_ORIGINAL
+    end, function(r)
+        -- (it also puts every controller back on wave 0)
+        if K.was1 or K.was2 then local ok, err = pcall(route); if not ok then bad("fine vibration", err) end end
+        return r
+    end)
+
+    local last, dev_was = os.clock(), nil
+    re.on_frame(function()
+        local now = os.clock()
+        local dt = math.min(math.max(now - last, 0), 0.1)
+        last = now
+        if K.depth > 0 and st.frame - (K.since or 0) > 30 then K.depth = 1; leave(); K.stat.stuck = K.stat.stuck + 1; log.info("[ps5] triggers 2: put back by force") end
+        if st.vib_p1_last and st.vib_p1_last ~= K.f1 then K.f1, K.t1 = st.vib_p1_last, now end
+        if st.vib_p2_last and st.vib_p2_last ~= K.f2 then K.f2, K.t2 = st.vib_p2_last, now end
+        local ok, err = pcall(function()
+            local dev, ds = K.dev()
+            if dev_was and (dev == nil or dev:get_address() ~= dev_was.a) then
+                -- player 2 left, or changed controller: leave the old one as it was found
+                motors(dev_was.dev, 0, 0)
+                if dev_was.ds then dev_was.dev:call("resetAdaptiveTriggerFeedback"); dev_was.dev:call("set_VibrationWaveIndex", 0) end
+                K.list, K.on, dev_was = {}, false, nil
+            end
+            if dev then
+                dev_was = dev_was or { dev = dev, a = dev:get_address(), ds = ds }
+                if st.p2_down then K.list = {} end
+                play(dev, dt)
+            end
+            if st.hunk ~= nil or K.was1 or K.was2 then
+                if st.hunk == nil then K.t1, K.t2 = nil, nil end
+                route()
+            end
+        end)
+        if not ok then bad("vibration", err) end
+        if st.hunk ~= nil and st.frame % 18000 == 0 then
+            local s = K.stat
+            log.info(string.format("[ps5] controller 2 so far: triggers %d, vibrations %d, fine only for 1: %d, only for 2: %d, put back: %d", s.trig, s.vib, s.fine1, s.fine2, s.stuck))
+        end
+    end)
+    log.info("[ps5] triggers, vibration and light of controller 2: ready")
 end)()
 -- (PS5)]] },
+    -- what the mod keeps away from player 1's controller goes to player 2's (the last answer: the game asks here
+    -- before each vibration of an animation, and player 2's own is never too far from player 2)
+    { 'if is_hunk_owner(st.owners[caddr]) or in_p2() then\n                    st.HS().nv = true', [[
+if is_hunk_owner(st.owners[caddr]) or in_p2() then
+                    st.HS().ps5_yes = true
+                    st.ps5_pad.expect() ]] },
+    { 'if st.HS().nv then st.HS().nv = nil; return sdk.to_ptr(0) end', [[
+if st.HS().ps5_yes then st.HS().ps5_yes = nil; return sdk.to_ptr(1) end
+            if st.HS().nv then st.HS().nv = nil; return sdk.to_ptr(0) end]] },
+    { 'if from_p2_go(g2) or ((g2 == nil or g2 == 0) and in_p2()) then', [[
+local ps5_add = n == "requestAdd"
+                    local ps5_his = ps5_add and st.ps5_pad.expected()
+                    if not ps5_add and n ~= "requestUpdate" then return end   -- (the others only call requestAdd)
+                    if ps5_add and (ps5_his or from_p2_go(g2) or ((g2 == nil or g2 == 0) and in_p2()) or p2_struck(g2) or st.ps5_pad.near(g2)) then
+                        local ok, err = pcall(st.ps5_pad.add, args)
+                        if not ok then log.info("[ps5] vibration 2: " .. tostring(err)) end
+                    end
+                    if ps5_his or from_p2_go(g2) or ((g2 == nil or g2 == 0) and in_p2()) then]] },
 }

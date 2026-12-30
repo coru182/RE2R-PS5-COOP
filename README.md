@@ -78,7 +78,8 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Item pick-ups by player 2 | Works on console. Items behind closed doors and walls are out of reach since version 16 |
 | Player 2's grenade launcher | Works on console since version 15 |
 | Player 2's flamethrower and both rocket launchers | Work on console |
-| Player 2's recoil | Same camera kick and shake as player 1 since version 24, not yet confirmed on console |
+| Player 2's recoil | Confirmed on console: same camera kick and shake as player 1 since version 24 |
+| Player 2's DualSense | Since version 25, not yet confirmed on console: adaptive triggers for player 2's weapon and ammo, their own vibration, and the light bar with their health. The controller's speaker is not handled |
 | Player 2's inventory after saving and reloading | Works on console: items and ammo are kept, also after closing and reopening the game |
 | Top/bottom split, Shared Screen | Untested |
 | AI Companion, Biohazard Babysitting | Untested |
