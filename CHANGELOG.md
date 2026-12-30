@@ -2,9 +2,16 @@
 
 Numbers match the version `re2lua.elf` shows when it starts.
 
+## 26
+
+Not yet confirmed on console.
+
+- Player 2's inventory: the weapon cross covered the items while assigning a weapon to the d-pad. In split screen it now sits to the left of them and stays there while the inventory is open, the way the game does for player 1. The d-pad and the weapon's current direction light up while choosing.
+- On a shared screen it shows in the same place, only while choosing.
+
 ## 25
 
-Player 2's DualSense does what player 1's does. Not yet confirmed on console.
+Player 2's DualSense does what player 1's does. Confirmed on console.
 
 - Adaptive triggers: the game's own code for the weapon in hand now runs for player 2 too, on player 2's controller and with the rounds in player 2's weapon. It used to be skipped.
 - Vibration: what the mod keeps away from player 1's controller (player 2's shots, reloads, hits and falls) now plays on player 2's.

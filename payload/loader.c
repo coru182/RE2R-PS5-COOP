@@ -283,11 +283,11 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re2lua 25: starting. Stay in the menu until the next message.");
+    plat_notify("re2lua 26: starting. Stay in the menu until the next message.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re2lua.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2lua 25, firmware 0x%08x", plat_firmware());
+    say("re2lua 26, firmware 0x%08x", plat_firmware());
 
     /* 1. checks: nothing is written before step 3 */
     Proc ps[16];

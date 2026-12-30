@@ -923,4 +923,169 @@ local ps5_add = n == "requestAdd"
                         if not ok then log.info("[ps5] vibration 2: " .. tostring(err)) end
                     end
                     if ps5_his or from_p2_go(g2) or ((g2 == nil or g2 == 0) and in_p2()) then]] },
+    -- Player 2's weapon cross drew over the items of his inventory: its place in the HUD is the middle of his half,
+    -- where the grid is. Do what the game does on player 1's: the cross stays on screen while the inventory is
+    -- open, left of the items, and lights up while a direction is being chosen (states of the same layout).
+    { 'sc_state(t.key, "DEFAULT")', 'SC.ps5_key(t)' },
+    { 'sc_state(e.panel, sc == pressed and "DECIDE" or "DEFAULT")', 'SC.ps5_slot(e, sc, pressed)' },
+    { "    -- Player 2's ammo count while he aims, the game's own look: a copy of GUI_RemainingBullet", [[
+    ;(function()
+        local hud = D.sc_update                -- the mod's own: the cross of the HUD
+        local X, Y = 960, 386                  -- where the layout has the cross (its first panel)
+        local LEFT = 390                       -- how far left of there: the gap to the items the game leaves
+        local I = { said = 0 }                 -- the cross next to the inventory
+        -- some states play once and move on: set only when the wanted one changes
+        local function put(o, e, s)
+            if e and o.ps5_s ~= s then o.ps5_s = s; pcall(e.call, e, "set_PlayState", s) end
+        end
+        function SC.ps5_key(t)
+            if I.on then put(t, t.key, I.pick and "REGISTER" or "DEFAULT") else sc_state(t.key, "DEFAULT") end
+        end
+        function SC.ps5_slot(e, sc, pressed)
+            if not I.on then sc_state(e.panel, sc == pressed and "DECIDE" or "DEFAULT") return end
+            if e.wt == nil then e.ps5_s = nil end   -- (was empty: "DEFAULT_BLANK")
+            local s = sc == I.dec and "DECIDE" or (sc == I.at and "FOCUS" or nil)
+            put(e, e.panel, s or ((e.ps5_s == nil or e.ps5_s == "DEFAULT") and "DEFAULT" or "UNFOCUS"))
+        end
+        local function forget()
+            for _, k in ipairs({ "c_shortcut", "c_shortcut_sub" }) do
+                local t = SC.el and SC.el[k]
+                if t then t.ps5_s = nil; for _, e in pairs(t.slots) do e.ps5_s = nil end end
+            end
+        end
+        local function say(t) if I.said < 12 then I.said = I.said + 1; log.info("[ps5] cross 2: " .. t) end end
+        -- panels pinned to the screen's edges move twice when the view is scaled: off here, as the mod does with
+        -- its copies of the inventory (back on for the HUD)
+        local function unpin()
+            I.adj = I.adj or {}
+            local function walk(c, d)
+                local guard = 0
+                while c and guard < 200 do
+                    guard = guard + 1
+                    if safe(function() return c:call("get_ResolutionAdjust") end) == true then
+                        pcall(c.call, c, "set_ResolutionAdjust", false)
+                        I.adj[#I.adj + 1] = c
+                    end
+                    if d < 6 then walk(safe(function() return c:call("get_Child") end), d + 1) end
+                    c = safe(function() return c:call("get_Next") end)
+                end
+            end
+            walk(SC.el.view:call("get_Child"), 0)
+        end
+        local function place(split)
+            local kx, ky = 1, 1
+            if split then kx, ky = D.hud_k("p2") end
+            if I.kx ~= kx or I.ky ~= ky or I.split ~= split then
+                I.kx, I.ky, I.split = kx, ky, split
+                I.dx, I.dy, I.tries, I.err, I.look = 0, 0, 0, nil, st.frame + 60
+            end
+            I.wx, I.wy = X - (split and LEFT * kx or 0), 540 + (Y - 540) * ky
+            SC.el.view:call("set_Scale", Vector3f.new(kx, ky, 1))
+            SC.el.view:call("set_Position", Vector3f.new(I.wx - X * kx + I.dx, I.wy - Y * ky + I.dy, 0))
+        end
+        -- once it has appeared: is it where it should be? (moved there if not)
+        local function look()
+            I.look = nil
+            local g = SC.el.c_shortcut.root:call("get_GlobalPosition")
+            local ex, ey = I.wx - g.x, I.wy - g.y
+            local err = math.max(math.abs(ex), math.abs(ey))
+            say(string.format("%s, scale %.3f %.3f, %d pinned, at %.0f %.0f, wanted %.0f %.0f", I.split and "split" or "shared", I.kx, I.ky, #I.adj, g.x, g.y, I.wx, I.wy))
+            if err < 8 or I.tries > 4 then return end
+            if I.err and err >= I.err then
+                I.dx, I.dy, I.tries = 0, 0, 9      -- (no use: as calculated)
+            else
+                local pinned = safe(function() return SC.el.c_shortcut.root:call("get_ResolutionAdjust") end) == true
+                I.dx, I.dy = I.dx + ex / (pinned and I.kx or 1), I.dy + ey / (pinned and I.ky or 1)
+                I.tries, I.err, I.look = I.tries + 1, err, st.frame + 20
+            end
+            place(I.split)
+        end
+        local function states()
+            local t = SC.el.c_shortcut
+            local s = tostring(t.key and t.key:call("get_PlayState"))
+            for sc = 0, 3 do s = s .. ", " .. tostring(t.slots[sc] and t.slots[sc].panel:call("get_PlayState")) end
+            return s
+        end
+        -- true: the cross belongs to the inventory now (shown, or not wanted there)
+        local function beside()
+            local ig, c, P = st.ig, st.p2cross, st.p2inv
+            if not (ig and ig.open and ig.shown and not ig.box and not ig.by_p1 and st.hunk ~= nil and P ~= nil)
+                or st.p2_shortcut_gui == false or st.ai_partner() then return false end
+            if c and not c.hold and (not c.inv or os.clock() - c.t >= SC_SHOW) then st.p2cross, c = nil, nil end
+            local split = p2c.active == true
+            local pick = ig.mode == "shortcut"
+            local dec = c and c.inv and c.dir or nil
+            -- (one screen: player 1 is playing on it, so only while it is needed)
+            if not (split or pick or dec) then return false end
+            if st.frame < (I.retry or 0) then return true end
+            if not D.sc_build() then I.retry = st.frame + 30 return true end
+            if safe(function() return SC.gui:call("get_Ready") end) ~= true then return true end
+            if SC.el == nil then SC.el = sc_elements(); if SC.el == nil then return true end end
+            local hinv = P.hunk_inv()
+            if hinv == nil then return true end
+            local fresh = I.on ~= SC.go
+            if fresh then
+                if I.go ~= SC.go then I.go, I.adj = SC.go, nil end
+                forget()
+                unpin()
+                I.on, I.moved, I.sig = SC.go, true, nil
+                if I.look then I.look = st.frame + 60 end
+            end
+            if fresh or I.split ~= split or st.frame % 30 == 0 then
+                local out = split and D.P2_OUT or SC.src_out
+                if safe(function() return SC.gui:call("get_RenderOutputID") end) ~= out then SC.gui:call("set_RenderOutputID", out) end
+                place(split)
+            end
+            if safe(function() return SC.go:call("get_DrawSelf") end) ~= true then SC.go:call("set_DrawSelf", true) end
+            I.pick, I.dec, I.at = pick, dec, nil
+            if pick then for sc = 0, 3 do if P.sc_idx(hinv, sc) == ig.from then I.at = sc end end end
+            local sig = tostring(pick) .. tostring(I.at) .. tostring(dec)
+            if I.sig ~= sig or st.frame % 10 == 0 then
+                if I.sig ~= sig then I.sig, I.tell = sig, (pick or dec) and st.frame + 20 or nil end
+                sc_state(SC.el.view, "DEFAULT")
+                if SC.shown ~= "c_shortcut" then
+                    sc_state(SC.el.c_shortcut.root, "FADE_IN")
+                    sc_state(SC.el.c_shortcut_sub.root, "FADE_OUT")
+                    SC.shown = "c_shortcut"
+                end
+                sc_fill(SC.el.c_shortcut, false, hinv, nil)
+            end
+            if I.look and st.frame >= I.look then look() end
+            if I.tell and st.frame >= I.tell then I.tell = nil; say((pick and "choosing: " or "chosen: ") .. states()) end
+            return true
+        end
+        local function leave()
+            local c = st.p2cross
+            if c and (c.hold or c.inv) then st.p2cross = nil end
+            I.on, I.pick, I.dec, I.at, I.tell = nil, nil, nil, nil, nil
+            if SC.el then
+                forget()
+                sc_state(SC.el.c_shortcut.root, "FADE_OUT")
+                sc_state(SC.el.c_shortcut_sub.root, "FADE_OUT")
+            end
+            SC.shown, SC.dec = nil, nil        -- (it fades where it is, and moves when the HUD needs it)
+        end
+        function D.sc_update()
+            if not I.off then
+                local ok, r = pcall(beside)
+                if not ok then I.off = true; say("off: " .. tostring(r)) end
+                if ok and r then return end
+                if I.on then leave() end
+            end
+            if not I.moved or st.p2cross == nil then return hud() end
+            -- first use in the HUD since: back to its place there (the mod looks it up every 10 frames: now)
+            for _, e in ipairs(I.adj or {}) do pcall(e.call, e, "set_ResolutionAdjust", true) end
+            I.adj, SC.mode = nil, nil
+            local f = st.frame
+            st.frame = f - f % 30
+            local ok, err = pcall(hud)
+            st.frame = f
+            if SC.mode ~= nil then I.moved = false end
+            if not ok then error(err, 0) end
+        end
+    end)()
+    -- Player 2's ammo count while he aims, the game's own look: a copy of GUI_RemainingBullet]] },
+    { 'st.p2cross = { t = os.clock(), sub = false, dir = sc }', 'st.p2cross = { t = os.clock(), sub = false, dir = sc, inv = true }' },
+    -- the gun in question stays marked in the grid meanwhile
+    { '((IG.mode == "combine" or IG.mode == "move") and IG.from == i)', '((IG.mode == "combine" or IG.mode == "move" or IG.mode == "shortcut") and IG.from == i)' },
 }
