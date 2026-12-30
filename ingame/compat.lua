@@ -931,8 +931,8 @@ local ps5_add = n == "requestAdd"
     { "    -- Player 2's ammo count while he aims, the game's own look: a copy of GUI_RemainingBullet", [[
     ;(function()
         local hud = D.sc_update                -- the mod's own: the cross of the HUD
-        local X, Y = 960, 386                  -- where the layout has the cross (its first panel)
-        local LEFT = 390                       -- how far left of there: the gap to the items the game leaves
+        local X, Y = 960, 540                  -- where the layout has the cross
+        local LEFT, HIGH = 390, 386            -- next to the items: the gap and the height the game gives its own
         local I = { said = 0 }                 -- the cross next to the inventory
         -- some states play once and move on: set only when the wanted one changes
         local function put(o, e, s)
@@ -954,6 +954,21 @@ local ps5_add = n == "requestAdd"
             end
         end
         local function say(t) if I.said < 12 then I.said = I.said + 1; log.info("[ps5] cross 2: " .. t) end end
+        -- a new copy comes up with the layout's sample contents (a knife, grenades): nothing of it is drawn until
+        -- it is asked for
+        local function ready()
+            if st.frame < (I.retry or 0) then return false end
+            if not D.sc_build() then I.retry = st.frame + 30 return false end
+            if SC.el == nil then SC.go:call("set_DrawSelf", false) end
+            if safe(function() return SC.gui:call("get_Ready") end) ~= true then return false end
+            if SC.el == nil then
+                SC.el = sc_elements()
+                if SC.el == nil then return false end
+                sc_vis(SC.el.c_shortcut.root, false)
+                sc_vis(SC.el.c_shortcut_sub.root, false)
+            end
+            return true
+        end
         -- panels pinned to the screen's edges move twice when the view is scaled: off here, as the mod does with
         -- its copies of the inventory (back on for the HUD)
         local function unpin()
@@ -979,7 +994,7 @@ local ps5_add = n == "requestAdd"
                 I.kx, I.ky, I.split = kx, ky, split
                 I.dx, I.dy, I.tries, I.err, I.look = 0, 0, 0, nil, st.frame + 60
             end
-            I.wx, I.wy = X - (split and LEFT * kx or 0), 540 + (Y - 540) * ky
+            I.wx, I.wy = X - (split and LEFT * kx or 0), 540 + (HIGH - 540) * ky
             SC.el.view:call("set_Scale", Vector3f.new(kx, ky, 1))
             SC.el.view:call("set_Position", Vector3f.new(I.wx - X * kx + I.dx, I.wy - Y * ky + I.dy, 0))
         end
@@ -1017,12 +1032,8 @@ local ps5_add = n == "requestAdd"
             local dec = c and c.inv and c.dir or nil
             -- (one screen: player 1 is playing on it, so only while it is needed)
             if not (split or pick or dec) then return false end
-            if st.frame < (I.retry or 0) then return true end
-            if not D.sc_build() then I.retry = st.frame + 30 return true end
-            if safe(function() return SC.gui:call("get_Ready") end) ~= true then return true end
-            if SC.el == nil then SC.el = sc_elements(); if SC.el == nil then return true end end
             local hinv = P.hunk_inv()
-            if hinv == nil then return true end
+            if hinv == nil or not ready() then return true end
             local fresh = I.on ~= SC.go
             if fresh then
                 if I.go ~= SC.go then I.go, I.adj = SC.go, nil end
@@ -1044,6 +1055,8 @@ local ps5_add = n == "requestAdd"
                 if I.sig ~= sig then I.sig, I.tell = sig, (pick or dec) and st.frame + 20 or nil end
                 sc_state(SC.el.view, "DEFAULT")
                 if SC.shown ~= "c_shortcut" then
+                    sc_vis(SC.el.c_shortcut_sub.root, SC.shown ~= nil)   -- (only if it was up: it fades)
+                    sc_vis(SC.el.c_shortcut.root, true)
                     sc_state(SC.el.c_shortcut.root, "FADE_IN")
                     sc_state(SC.el.c_shortcut_sub.root, "FADE_OUT")
                     SC.shown = "c_shortcut"
@@ -1072,7 +1085,13 @@ local ps5_add = n == "requestAdd"
                 if ok and r then return end
                 if I.on then leave() end
             end
-            if not I.moved or st.p2cross == nil then return hud() end
+            local c = st.p2cross
+            if c and st.hunk ~= nil and st.p2_shortcut_gui ~= false then
+                local ok, r = pcall(ready)
+                if ok and not r then return end    -- (still loading)
+                if ok then sc_vis(SC.el[c.sub and "c_shortcut_sub" or "c_shortcut"].root, true) end
+            end
+            if not I.moved or c == nil then return hud() end
             -- first use in the HUD since: back to its place there (the mod looks it up every 10 frames: now)
             for _, e in ipairs(I.adj or {}) do pcall(e.call, e, "set_ResolutionAdjust", true) end
             I.adj, SC.mode = nil, nil
