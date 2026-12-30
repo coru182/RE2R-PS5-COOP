@@ -80,7 +80,7 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 | Player 2's flamethrower and both rocket launchers | Work on console |
 | Player 2's recoil | Confirmed on console: same camera kick and shake as player 1 since version 24 |
 | Player 2's DualSense | Works on console since version 25: adaptive triggers for player 2's weapon and ammo, their own vibration, and the light bar with their health. The controller's speaker is not handled |
-| Weapon cross next to player 2's inventory | Works on console since version 26: left of the items, like player 1's. Version 27, not yet confirmed on console, also places it right the first time it shows |
+| Weapon cross next to player 2's inventory | Works on console since version 27: left of the items, like player 1's |
 | Player 2's inventory after saving and reloading | Works on console: items and ammo are kept, also after closing and reopening the game |
 | Top/bottom split, Shared Screen | Untested |
 | AI Companion, Biohazard Babysitting | Untested |

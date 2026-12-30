@@ -4,14 +4,14 @@ Numbers match the version `re2lua.elf` shows when it starts.
 
 ## 27
 
-Not yet confirmed on console.
+Confirmed on console.
 
 - The first time player 2's inventory opened, the weapon cross came up lower and moved to its place a second later. It is there from the first frame now.
 - The first time the cross showed, sample contents of its layout (a knife and grenades) flashed for an instant. They are not drawn any more.
 
 ## 26
 
-Confirmed on console, except for the cross's position the first time it shows (see 27).
+Confirmed on console.
 
 - Player 2's inventory: the weapon cross covered the items while assigning a weapon to the d-pad. In split screen it now sits to the left of them and stays there while the inventory is open, the way the game does for player 1. The d-pad and the weapon's current direction light up while choosing.
 - On a shared screen it shows in the same place, only while choosing.
