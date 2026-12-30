@@ -101,7 +101,7 @@ The runtime uses fixed addresses, so it only works with known builds of the game
 | Build | State |
 |---|---|
 | **80165 types** | Works on console. Every result under [Status](#status) comes from this one |
-| **80240 types** (version 01.000.003) | Included since version 23, not yet confirmed on console. The same addresses worked for two people on firmware 14.40 ([issue 1](../../issues/1)). Needs the test release [0.9.2-beta](../../releases/tag/0.9.2-beta) |
+| **80240 types** (version 01.000.003) | Included since release 0.9.2. The released file is not confirmed on console yet, but two people played on firmware 14.40 with the same addresses, in builds of their own ([issue 1](../../issues/1)) |
 
 It checks the build before writing anything, and on any other it exits without touching the game.
 
@@ -177,7 +177,7 @@ Every run writes a log to `/data/re2core/re2lua.txt`. Start there.
 
 ## Credits
 
-- **glvckoma**, for the addresses of the build with 80240 types and the packed hooks
+- **glvckoma**, for the addresses of the build with 80240 types and the packed hooks, and **JhoanMancilla**, for checking them on a second console
 - **Shopcreeper01**, author of [Local Couch Co-op](https://www.nexusmods.com/residentevil22019/mods/2938), the mod this runtime was written to run
 - **praydog** and contributors, for [REFramework](https://github.com/praydog/REFramework), whose API and data structures this follows
 - **John Törnblom** and contributors, for [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk)

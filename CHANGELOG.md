@@ -4,7 +4,7 @@ Numbers match the version `re2lua.elf` shows when it starts.
 
 ## 27
 
-Confirmed on console.
+Released as 0.9.2. Confirmed on console with the 80165 build.
 
 - The first time player 2's inventory opened, the weapon cross came up lower and moved to its place a second later. It is there from the first frame now.
 - The first time the cross showed, sample contents of its layout (a knife and grenades) flashed for an instant. They are not drawn any more.
@@ -35,7 +35,7 @@ Test release 0.9.2-beta.
 
 - One `re2lua.elf` for two builds of the game: 80165 types, and 80240 types (version 01.000.003). It picks the addresses after recognising the build. `re2hook` and `re2dump` do the same. Addresses contributed by glvckoma in issue 1.
 - Hooks take about half the free code space, since the newer build has less of it.
-- Confirmed on console with the 80165 build. The 80240 build is not confirmed yet.
+- Confirmed on console with the 80165 build. The 80240 build is not confirmed yet with this file. Two people played on it with the same addresses, in builds of their own.
 - Tested on console: player 2's flamethrower and both rocket launchers, and all the characters in the menu.
 
 ## 22
