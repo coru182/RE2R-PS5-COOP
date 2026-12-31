@@ -4,7 +4,7 @@ Numbers are the builds that `re2lua.elf` shows when it starts.
 
 ## 28
 
-Will be released as 0.9.3. Not yet confirmed on console.
+Released as 0.9.3. Not yet confirmed on console.
 
 - On-screen messages show the published version (`re2lua 0.9.3: ...`). They used to show only the build number, and just in the first message. The first message, the log and the co-op menu show both.
 - New option in the co-op menu, **Screen > Debug messages**: turns off the notices that tell what the mod is doing. Problems, and what to do about them, are always shown. The log is the same either way.
