@@ -145,6 +145,7 @@ Most options are in the co-op menu. They are stored in `/data/re2core/datos/re2c
 | `p2_model` | `"hunk"`, `"leon"`, `"claire"`, `"ada"`, and others |
 | `split_layout` | `1` side by side, `2` top and bottom |
 | `inv_inf` | `true` for infinite ammo with player 2's own inventory |
+| `ps5_debug` | From release 0.9.3 on. `false` turns off the console notifications that tell what the mod is doing. In the menu: **Screen > Debug messages**. Problems are always shown |
 
 ## Troubleshooting
 

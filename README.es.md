@@ -56,6 +56,8 @@ Los pasos 3 a 6 se repiten cada vez que abrís el juego.
 | Inventario | Jugador 2 | **Triángulo** |
 | Traer al jugador 2 junto al jugador 1 | Jugador 2 | Tocar **L3 + R3** |
 
+Desde la versión 0.9.3, los avisos que muestra la consola mientras el mod trabaja se apagan en el menú co-op, en **Screen > Debug messages**. Los problemas se avisan siempre.
+
 ## Estado
 
 Es experimental. Se puede jugar, pero **usá una partida que no te importe perder**. El detalle de qué está probado está en el [README en inglés](README.md#status).

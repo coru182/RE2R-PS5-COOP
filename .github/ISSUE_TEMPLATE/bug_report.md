@@ -10,7 +10,7 @@ labels: bug
 
 **Setup**
 - Console model and firmware:
-- `re2lua` version (shown when it starts):
+- `re2lua` version (first line of the log, for example `re2lua 28 (0.9.3)`):
 - Mod version:
 
 **Log**

@@ -13,6 +13,7 @@
 #include "image_loader.h"
 #include "game_version.h"
 #include "relocate.h"
+#include "version.h"
 extern const uint8_t bridge[], bridge_end[], bridge_size[], bridge_back[], core_so[], core_so_end[], script[], script_end[], script0[], script0_end[], script1[], script1_end[];
 
 #ifndef WAIT_S
@@ -28,11 +29,28 @@ void say(const char *f, ...) {
     printf("%s\n", s); fflush(stdout);
     if (flog) { fprintf(flog, "%s\n", s); fflush(flog); fsync(fileno(flog)); }
 }
-static int end(int r, const char *msg) {
+/* On-screen messages. "Debug messages" in the co-op menu turns off the ones that only inform: problems, and
+ * what the player has to do about them, are always shown. */
+static bool quiet;
+static void tell(bool always, const char *msg) {
     char s[400];
-    snprintf(s, sizeof s, "re2lua: %s", msg);
-    say("RESULT: %s", msg);
+    if (quiet && !always) return;
+    snprintf(s, sizeof s, "re2lua " RELEASE ": %s", msg);
     plat_notify(s);
+}
+/* The option is kept in the mod's settings file. Until it is there, the messages are on. */
+static bool messages_off(void) {
+    static char b[1 << 16]; static const char key[] = "\"ps5_debug\"";
+    char p[300];
+    snprintf(p, sizeof p, "%s/datos/re2coop_hunk_config.json", plat_dir());
+    FILE *f = fopen(p, "rb"); if (!f) return false;
+    b[fread(b, 1, sizeof b - 1, f)] = 0; fclose(f);
+    const char *v = strstr(b, key);
+    return v && !strncmp(v + sizeof key - 1 + strspn(v + sizeof key - 1, " :\t\r\n"), "false", 5);
+}
+static int end(int r, const char *msg) {
+    say("RESULT: %s", msg);
+    tell(r != 0, msg);
     if (flog) fclose(flog);
     return r;
 }
@@ -248,7 +266,7 @@ static void save_file(uint64_t mem, const Arena *h) {
         if (f && fclose(f)) ok = false;
         if (ok) { rename(p, k); ok = !rename(t, p); }
     }
-    if (ok) nsaved++; else { static int told; say("  could not save %s", name); if (!told++) plat_notify("re2lua: could not save player 2 data. See re2lua.txt."); }
+    if (ok) nsaved++; else { static int told; say("  could not save %s", name); if (!told++) tell(true, "could not save player 2 data. See re2lua.txt."); }
     put(mem + offsetof(Arena, out_state), &zero, 4);
 }
 static uint64_t tsc_rate(void) {
@@ -256,6 +274,16 @@ static uint64_t tsc_rate(void) {
     usleep(400000);
     uint64_t u = __builtin_ia32_rdtsc(); clock_gettime(CLOCK_MONOTONIC, &b);
     return (uint64_t)((double)(u - t) / ((double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9));
+}
+/* The mod's own log. What player 2 is doing is shown up to 12 times, and what went wrong bringing them in always. */
+static int shown;
+static void mod_message(const char *m) {
+    static const char *const BAD[] = {"could not be created", "couldn't be loaded", "didn't load", "Spawn failed"}, *const NEWS[] = {"Loading", "HUNK", "Player 2", "player 2..."};
+    bool bad = false, news = false;
+    if (!strncmp(m, "Ready. ", 7)) return;               /* it names the buttons of a PC pad */
+    for (int i = 0; i < 4; i++) { bad |= strstr(m, BAD[i]) != NULL; news |= strstr(m, NEWS[i]) != NULL; }
+    if (bad) tell(true, m);
+    else if (news && !quiet && shown < 12) { tell(false, m); shown++; }
 }
 static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
     static char b[A_LOG_SIZE + 1];
@@ -266,28 +294,30 @@ static uint32_t drain(uint64_t mem, uint32_t from, uint32_t to) {
     b[n] = 0;
     for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n")) {
         say("  | %s", l);
-        char *at = strstr(l, "] @");                     /* the script wants it shown on screen */
-        const char *mod = strstr(l, "[re2coop] "); static int shown;
-        if (mod && shown < 12 && (strstr(mod, "Loading") || strstr(mod, "HUNK") || strstr(mod, "Player 2") || strstr(mod, "player 2..."))) {
-            char m[300]; snprintf(m, sizeof m, "mod: %s", mod + 10); plat_notify(m); shown++;
-        }
+        const char *mod = strstr(l, "[re2coop] "), *at = strstr(l, "] @");
+        if (mod) mod_message(mod + 10);
         if (!at) continue;
-        char m[300];
-        snprintf(m, sizeof m, "re2lua: %s", at + 3);
-        if (!strncmp(at + 3, "DONE ", 5)) { finished = true; snprintf(last_msg, sizeof last_msg, "%s", at + 8); }
-        else if (!strncmp(at + 3, "FAILED ", 7)) { finished = failed = true; snprintf(last_msg, sizeof last_msg, "%s", at + 3); }
-        else plat_notify(m);
+        at += 3;                                         /* "@": the script wants it shown on screen; "@!": always */
+        if (!strncmp(at, "DONE ", 5)) { finished = true; snprintf(last_msg, sizeof last_msg, "%s", at + 5); }
+        else if (!strncmp(at, "FAILED ", 7)) { finished = failed = true; snprintf(last_msg, sizeof last_msg, "%s", at); }
+        else if (!strncmp(at, "MESSAGES ", 9)) {         /* the option in the co-op menu */
+            bool was = quiet;
+            quiet = !strcmp(at + 9, "off");
+            if (was && !quiet) { shown = 0; tell(false, "debug messages are on."); }
+        } else tell(*at == '!', at + (*at == '!'));
     }
     return to;
 }
 
 int main(void) {
     char path[256], msg[400];
-    plat_notify("re2lua 27: starting. Stay in the menu until the next message.");
+    quiet = messages_off();
+    if (!quiet) plat_notify("re2lua " VERSION ": starting. Stay in the menu until the next message.");
     mkdir(plat_dir(), 0777);
     snprintf(path, sizeof path, "%s/re2lua.txt", plat_dir());
     flog = fopen(path, "w");
-    say("re2lua 27, firmware 0x%08x", plat_firmware());
+    say("re2lua " BUILD " (" RELEASE "), firmware 0x%08x", plat_firmware());
+    if (quiet) say("debug messages are off: only problems are shown on screen");
 
     /* 1. checks: nothing is written before step 3 */
     Proc ps[16];

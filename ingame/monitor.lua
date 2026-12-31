@@ -82,7 +82,7 @@ re.on_frame(function()
         elseif rawget(_G, "__simulated") then              -- simulator only: made-up controller
             fake = { t = os.clock(), beat = 0 }
             __test_pad(0, 0x44503252); __test_pad(3, 1); __test_pad(16, 1); __test_pad(18, 0xFFFF)
-        else waiting = true; log.info("@Save loaded. Second controller missing: turn it on and sign in with another user.")
+        else waiting = true; log.info("@!Save loaded. Second controller missing: turn it on and sign in with another user.")
         end
     end
 end)

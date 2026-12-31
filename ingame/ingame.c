@@ -6,6 +6,7 @@
 #include "game.h"
 #include "hook.h"
 #include "recore.h"
+#include "version.h"
 #include "lauxlib.h"
 #include "lualib.h"
 void rt_init(Arena *a);
@@ -143,7 +144,7 @@ static const char *patched(lua_State *L, const char *s, size_t *n) {
     }
     lua_pop(L, 1);
     snprintf(m, sizeof m, "mod fixes: %d of %d", done, all); put(m);
-    if (done < all) put("[core] @The mod's script is not the original one: some fixes could not be applied.");
+    if (done < all) put("[core] @!The mod's script is not the original one: some fixes could not be applied.");
     *n = len; return o;
 }
 static void step(void) {
@@ -174,6 +175,7 @@ static void step(void) {
         lua_getglobal(L, "os"); lua_pushcfunction(L, l_clock); lua_setfield(L, -2, "clock"); lua_pop(L, 1);
         lua_register(L, "__report", l_report); lua_register(L, "__in_game", l_ingame);
         lua_register(L, "__test_pad", l_pad); lua_register(L, "__stats", l_state);
+        lua_pushliteral(L, VERSION); lua_setglobal(L, "__version");
         next_script = 0;
         for (uint32_t i = 0; i < A->nfiles; i++) {
             lua_getglobal(L, "__restore"); lua_pushstring(L, A->file[i].name);

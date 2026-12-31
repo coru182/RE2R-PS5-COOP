@@ -211,16 +211,18 @@ function st.ps5_door_log(d, how, extra)
 end
 function st.ps5_door_push(d, hp, jog)
     local side = d:call("calcSide", hp)
-    local how = "walking"
+    local how, first = "walking", (st.door_peek.tries or 0) == 0
     if jog and (side == 0 or side == 1) and safe(function() return d:call("requestForceOpen", side) end) == true then
         how = "running, burst open"
     else
         d:call("setPeeked", true, side, 1, false)
         d:call("setOpenSpeed", 0.01)
-        pcall(d.call, d, "onOpened")
+        -- once per push: it also starts what the door sets off. A lever door does not give way like this, and the
+        -- mod insists for 40 frames before using the lever
+        if first then pcall(d.call, d, "onOpened") end
     end
     st.ps5_door_follow(d, jog and 0.012 or 0.008)
-    st.ps5_door_log(d, how, ", side " .. tostring(side))
+    if first then st.ps5_door_log(d, how, ", side " .. tostring(side)) end
 end
 -- The push alone opens two thirds of the way; player 1's body does the rest while walking through. Player 2
 -- could get stuck against a half-open door, so keep a minimum speed until it is fully open.
@@ -1107,4 +1109,20 @@ local ps5_add = n == "requestAdd"
     { 'st.p2cross = { t = os.clock(), sub = false, dir = sc }', 'st.p2cross = { t = os.clock(), sub = false, dir = sc, inv = true }' },
     -- the gun in question stays marked in the grid meanwhile
     { '((IG.mode == "combine" or IG.mode == "move") and IG.from == i)', '((IG.mode == "combine" or IG.mode == "move" or IG.mode == "shortcut") and IG.from == i)' },
+    -- The list of commands starts out drawn, with the sample contents of its layout: it covered the items for an
+    -- instant the first time the inventory opened. Keep it hidden until it is needed.
+    { 'if not IG.cmd_up then state(el.command, "FADE_IN"); IG.cmd_up = true end',
+      'if not IG.cmd_up then vis(el.command, true); state(el.command, "FADE_IN"); IG.cmd_up, el.ps5_cmd = true, true end' },
+    { 'state(el.command, "FADE_OUT")', 'if el.ps5_cmd then state(el.command, "FADE_OUT") else vis(el.command, false) end' },
+    -- "Debug messages" (co-op menu, Screen): the console notifications that tell what the mod is doing. The payload
+    -- reads the option from the settings file when it starts, and hears about later changes through the log.
+    { 'local SAVED = { "p2_text_size", ', 'st.ps5_debug = true\nlocal SAVED = { "ps5_debug", "p2_text_size", ' },
+    { 'pcall(json.dump_file, CONFIG_FILE, t)', [[
+pcall(json.dump_file, CONFIG_FILE, t)
+    if st.ps5_told ~= st.ps5_debug then st.ps5_told = st.ps5_debug; log.info("@MESSAGES " .. (st.ps5_debug and "on" or "off")) end]] },
+    { 'return it, "Screen"', [[
+it[#it + 1] = HEAD("PS5 version")
+    it[#it + 1] = H(toggle_item("Debug messages", "ps5_debug", st.save_config), "The mod's notices at the top of the screen. Problems are always shown.")
+    it[#it + 1] = UI.info("Version", __version)
+    return it, "Screen"]] },
 }

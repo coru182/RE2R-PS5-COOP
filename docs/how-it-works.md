@@ -102,6 +102,8 @@ Scripts read and write files in memory. When a `.json` file changes, the core of
 
 ## 10. When something goes wrong
 
+The core writes its log to the shared memory. The payload copies it to `re2lua.txt` and turns some lines into console notifications: the ones a script starts with `@`, and the mod's own news about player 2. Turning off **Debug messages** in the co-op menu leaves only the ones that report a problem or ask for something (`@!`).
+
 The core installs handlers for fatal signals. On a crash they record the registers, part of the stack and which method, hook and stage were active, then wait briefly so the payload can copy it to the log. Addresses are printed relative to the executable or the core, so they can be looked up.
 
 ## Cost
