@@ -91,7 +91,7 @@ Experimental. It is playable, but expect rough edges, and **use a save you can a
 
 | | |
 |---|---|
-| **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23 |
+| **Console** | A PS5 that can already run ELF payloads. Tested on a PS5 Pro with firmware 14.23. Also reported working on firmware 14.40 |
 | **Game** | Resident Evil 2, PS5 version, `PPSA04288`, in one of the two supported builds (see below) |
 | **Mod** | [Local Couch Co-op](https://www.nexusmods.com/residentevil22019/mods/2938) **1.6.1** |
 | **Controllers** | Two, each signed in to a different user (a guest is fine) |
@@ -101,7 +101,7 @@ The runtime uses fixed addresses, so it only works with known builds of the game
 | Build | State |
 |---|---|
 | **80165 types** | Works on console. Every result under [Status](#status) comes from this one |
-| **80240 types** (version 01.000.003) | Included since release 0.9.2. The released file is not confirmed on console yet, but two people played on firmware 14.40 with the same addresses, in builds of their own ([issue 1](../../issues/1)) |
+| **80240 types** (version 01.000.003) | Works on console since release 0.9.2. Confirmed in a short session on firmware 14.40: player 2 joined, shot, reloaded and opened doors without errors ([issue 1](../../issues/1)) |
 
 It checks the build before writing anything, and on any other it exits without touching the game.
 
